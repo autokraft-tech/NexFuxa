@@ -27,6 +27,7 @@ function runtime(bindings) {
     const utils = load('_helpers/utils.ts', { '@angular/core': angular });
     const svg = load('_helpers/svg-utils.ts', { '@angular/core': angular, './utils': utils });
     const { HtmlImageComponent } = load('gauges/controls/html-image/html-image.component.ts', {
+        '../../../nexfuxa/adapter': load('nexfuxa/binding.ts', {}),
         '@angular/core': angular,
         '../../gauge-base/gauge-base.component': { GaugeBaseComponent: class {
             static checkBitmask(mask, value) { return value; }

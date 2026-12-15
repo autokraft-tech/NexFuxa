@@ -1,3 +1,4 @@
+import { profile, readOnly } from '../../../nexfuxa/adapter';
 import { Component } from '@angular/core';
 import { GaugeBaseComponent } from '../../gauge-base/gauge-base.component';
 import {
@@ -85,6 +86,7 @@ export class HtmlImageComponent extends GaugeBaseComponent {
                         svgImageContainer.appendChild(svgElement);
                         gaugeSettings.property = <WidgetProperty>{
                             ...gaugeSettings.property,
+                            ...profile(svgElement),
                             type: HtmlImageComponent.propertyWidgetType,
                             svgGuid: svgGuid,
                             svgContent: svgImageContainer.innerHTML,
@@ -98,6 +100,7 @@ export class HtmlImageComponent extends GaugeBaseComponent {
                         const newScript = document.createElement('script');
                         newScript.textContent = SvgUtils.initWidget(gaugeSettings.property.scriptContent.content, gaugeSettings.property.varsToBind);
                         document.body.appendChild(newScript);
+                        newScript.remove();
                     }
                 } else {
                     svgImageContainer.innerHTML = '';
@@ -225,10 +228,11 @@ export class HtmlImageComponent extends GaugeBaseComponent {
                     // check widget
                     if (ga.property.type === HtmlImageComponent.propertyWidgetType && ga.property.scriptContent && ga.property.varsToBind?.length) {
                         const scriptContent = ga.property.scriptContent;
-                        if (window[scriptContent.moduleId]?.['putValue']) {
-                            const widgetVar = <WidgetPropertyVariable>ga.property.varsToBind?.find((varToBind: WidgetPropertyVariable) => varToBind.variableId === sig.id);
-                            if (widgetVar) {
-                                window[scriptContent.moduleId]['putValue'](widgetVar.name, sig.value);
+                        if (!readOnly(ga.property) && window[scriptContent.moduleId]?.['putValue']) {
+                            for (const widgetVar of ga.property.varsToBind) {
+                                if (widgetVar.variableId === sig.id) {
+                                    window[scriptContent.moduleId]['putValue'](widgetVar.name, sig.value);
+                                }
                             }
                         }
                     }
@@ -245,7 +249,7 @@ export class HtmlImageComponent extends GaugeBaseComponent {
             const widgetModule = window[scriptContent.moduleId];
             if (!widgetModule) {
                 console.error(`Module (${scriptContent.moduleId}) not found!`);
-            } else if (widgetModule['postValue']) {
+            } else if (!readOnly(ga.property) && widgetModule['postValue']) {
                 // postValue is optional: display-only widgets define just putValue
                 widgetModule['postValue'] = (varName, value) => {
                     const widgetVar = <WidgetPropertyVariable>ga.property.varsToBind?.find((varToBind: WidgetPropertyVariable) => varToBind.name === varName);

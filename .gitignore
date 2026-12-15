@@ -90,5 +90,11 @@ server/_appdata
 
 server/_widgets
 
-.agents/
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/nexfuxa-component-ui/
 AGENTS.md
+!/AGENTS.md
+/_reports/
+/.local/

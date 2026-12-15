@@ -55,7 +55,7 @@ export class ScriptService {
         (window as any).fuxaScriptAPI = api;
     }
 
-    runScript(script: Script, toLogEvent: boolean = true, consoleOutput?: (args: any[]) => void): Observable<any> {
+    runScript(script: Script, toLogEvent: boolean = true, consoleOutput?: (args: any[]) => void, lookup?: (name: string) => any): Observable<any> {
         return new Observable((observer) => {
             const permission = this.authService.checkPermission(script, true);
             if (permission?.enabled === false) {
@@ -96,7 +96,7 @@ export class ScriptService {
                 try {
                     const code = `${parameterToAdd}${script.code}`;
                     const asyncText = script.sync ? 'function' : 'async function';
-                    const callText = `${asyncText} ${script.name}() {\n${this.addSysFunctions(code, script.name)} \n }\n${script.name}.call(this);\n`;
+                    const callText = `${asyncText} ${script.name}() {\n${this.addSysFunctions(code, script.name, !!lookup)} \n }\n${script.name}.call(this);\n`;
                     let scriptConsole = console;
                     if (consoleOutput) {
                         scriptConsole = Object.create(console);
@@ -109,7 +109,8 @@ export class ScriptService {
                     }
                     // Give this execution its own console without changing the
                     // browser console or capturing another running script's logs.
-                    const execute = (console: Console) => eval(callText);
+                    const execute = (console: Console, getObject = lookup,
+                        invokeObject = (name, method, ...args) => getObject(name)?.[method]?.(...args)) => eval(callText);
                     const result = execute(scriptConsole);
 
                     if (result && typeof result.then === 'function') {
@@ -147,7 +148,7 @@ export class ScriptService {
         }
     }
 
-    private addSysFunctions(scriptCode: string, sourceScriptName?: string): string {
+    private addSysFunctions(scriptCode: string, sourceScriptName?: string, scoped = false): string {
         const sourceScriptNameParam = JSON.stringify(sourceScriptName || null);
         let code = scriptCode.replace(/\$getTag\(/g, `await this.$getTagForScript(${sourceScriptNameParam}, `);
         code = code.replace(/\$setTag\(/g, 'this.$setTag(');
@@ -161,8 +162,8 @@ export class ScriptService {
         code = code.replace(/\$setDeviceProperty\(/g, 'await this.$setDeviceProperty(');
         code = code.replace(/\$setAdapterToDevice\(/g, 'this.$setAdapterToDevice(');
         code = code.replace(/\$resolveAdapterTagId\(/g, 'this.$resolveAdapterTagId(');
-        code = code.replace(/\$invokeObject\(/g, 'this.$invokeObject(');
-        code = code.replace(/\$getObject\(/g, 'this.$getObject(');
+        code = code.replace(/\$invokeObject\(/g, scoped ? 'invokeObject(' : 'this.$invokeObject(');
+        code = code.replace(/\$getObject\(/g, scoped ? 'getObject(' : 'this.$getObject(');
         code = code.replace(/\$runServerScript\(/g, 'this.$runServerScript(');
         code = code.replace(/\$getHistoricalTags\(/g, 'this.$getHistoricalTags(');
         code = code.replace(/\$sendMessage\(/g, 'this.$sendMessage(');

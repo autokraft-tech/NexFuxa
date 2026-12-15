@@ -1,5 +1,6 @@
 <div class="container">
-    <div *ngFor="let varRef of property.varsToBind" class="var-ref">
+    <nex-binding #binding [property]="property" [devices]="dataDevices.devices"></nex-binding>
+    <div *ngFor="let varRef of binding.manual" class="var-ref">
         <div class="my-form-field">
             <input type="text"
                    [value]="varRef.originalName"

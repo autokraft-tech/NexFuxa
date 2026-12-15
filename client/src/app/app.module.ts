@@ -198,6 +198,7 @@ import { ViewPropertyComponent } from './editor/view-property/view-property.comp
 import { ResizeDirective } from './_directives/resize.directive';
 import { EditorViewsListComponent } from './editor/editor-views-list/editor-views-list.component';
 import { SvgUtils } from './_helpers/svg-utils';
+import { BindingEditor } from './nexfuxa/adapter-editor';
 import { FlexWidgetPropertyComponent } from './gauges/gauge-property/flex-widget-property/flex-widget-property.component';
 import { GraphSourceEditComponent } from './editor/graph-config/graph-source-edit/graph-source-edit.component';
 import { LibWidgetsComponent } from './resources/lib-widgets/lib-widgets.component';
@@ -346,6 +347,7 @@ export const myCustomTooltipDefaults: MatTooltipDefaultOptions = {
         FlexVariableComponent,
         FlexVariablesMappingComponent,
         FlexVariableMapComponent,
+        BindingEditor,
         FlexWidgetPropertyComponent,
         ValueComponent,
         DialogDraggableDirective,

@@ -12,6 +12,7 @@ const root = path.resolve(__dirname, '..');
 const sources = [
     ['utils', '_helpers/utils.ts'], ['svgUtils', '_helpers/svg-utils.ts'],
     ['base', 'gauges/gauge-base/gauge-base.component.ts'],
+    ['binding', 'nexfuxa/binding.ts'], ['adapter', 'nexfuxa/adapter.ts'],
     ['image', 'gauges/controls/html-image/html-image.component.ts'],
     ['gauges', 'gauges/gauges.component.ts'], ['editor', 'editor/editor.component.ts']
 ].map(([name, file]) => [name, ts.transpileModule(fs.readFileSync(path.join(root, 'src/app', file), 'utf8'), {
@@ -83,6 +84,10 @@ async function fixture(t, content = fs.readFileSync(path.join(__dirname, 'fixtur
                 imports['../../../_helpers/svg-utils'] = exports;
             } else if (name === 'base') {
                 imports['../../gauge-base/gauge-base.component'] = exports;
+            } else if (name === 'binding') {
+                imports['./binding'] = exports;
+            } else if (name === 'adapter') {
+                imports['../../../nexfuxa/adapter'] = exports;
             } else if (name === 'image') {
                 imports['./controls/html-image/html-image.component'] = exports;
                 imports['../gauges/controls/html-image/html-image.component'] = exports;

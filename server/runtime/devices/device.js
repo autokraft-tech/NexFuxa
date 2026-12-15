@@ -3,6 +3,7 @@
  */
 
 'use strict';
+const { canRestore } = require('../../nexfuxa/adapter');
 var S7client = require('./s7');
 var OpcUAclient = require('./opcua');
 var MODBUSclient = require('./modbus');
@@ -611,7 +612,7 @@ function Device(data, runtime) {
                 this.getDaqValueToRestore(property.id).then(async (toRestore) => {
                     var restored = 0;
                     for (let element of toRestore) {
-                        if (element.id && !utils.isNullOrUndefined(element.value)) {
+                        if (element.id && !utils.isNullOrUndefined(element.value) && canRestore(runtime, property, element.id)) {
                             const result = await self.setValue(element.id, element.value);
                             if (result) {
                                 restored++;

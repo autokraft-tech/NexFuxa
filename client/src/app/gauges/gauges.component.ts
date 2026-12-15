@@ -355,6 +355,7 @@ export class GaugesManager {
                                 g.myComRef.destroy();
                             }
                             delete this.memorySigGauges[sid][gsId];
+                            if (!Object.keys(this.memorySigGauges[sid]).length) delete this.memorySigGauges[sid];
                             if (this.mapChart[g.id]) {
                                 delete this.mapChart[g.id];
                             }
@@ -380,6 +381,10 @@ export class GaugesManager {
                     g.myComRef.destroy();
                 }
                 delete val[domViewId];
+                if (!Object.keys(val).length) {
+                    delete this.mapGaugeView[g.id];
+                    delete this.eventGauge[g.id];
+                }
             }
         });
     }
@@ -995,7 +1000,7 @@ export class GaugesManager {
             if (property.id) {
                 let chart = this.hmiService.getChart(property.id);
                 if (chart) {
-                    const opt = <ChartOptions>{ ...property.options, ...{ title: chart.name, id: chart.name, scales: { x: { time: true } } } };
+                    const opt = <ChartOptions>{ ...property.options, ...{ title: chart.name, id: gauge.id + '-plot', scales: { x: { time: true } } } };
                     gauge.setOptions(opt, true);
                     let yaxisNotOne = chart.lines.find(line => line.yaxis > 1);
                     for (let i = 0; i < chart.lines.length; i++) {
