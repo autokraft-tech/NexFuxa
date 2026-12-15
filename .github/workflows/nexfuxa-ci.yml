@@ -1,0 +1,116 @@
+name: NexFuxa CI
+
+on:
+  pull_request:
+    branches: [nexfuxa]
+  push:
+    branches: [nexfuxa]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Keep the required check name. V2 consumes the PLC contract and read-only profiles.
+  plc-model-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Check native changes against the documented upstream allowlist
+        shell: python
+        run: |
+          import pathlib, re, subprocess
+          guide = pathlib.Path('docs/UPSTREAM_CHANGES.md').read_text(encoding='utf8')
+          base = re.search(r'frangoteam/FUXA `([0-9a-f]{40})`', guide)[1]
+          allowed = set(re.findall(r'^\| `([^`]+)` \|', guide, re.M))
+          subprocess.run(['git', 'merge-base', '--is-ancestor', base, 'HEAD'], check=True)
+          paths = subprocess.check_output(['git', 'diff', '--no-renames', '--name-only', '-z', base, 'HEAD']).decode().split('\0')
+          additions = ('client/src/app/nexfuxa/', 'server/nexfuxa/', 'client/test/', 'server/test/',
+                       'docs/', '.github/', '.agents/', 'custom/widgets/')
+          upstream = set(subprocess.check_output(['git', 'ls-tree', '-rz', '--name-only', base]).decode().split('\0'))
+          extra = [p for p in paths if p and p != 'AGENTS.md' and p not in allowed and (p in upstream or not p.startswith(additions))]
+          if extra:
+              raise SystemExit('Undocumented upstream changes: ' + ', '.join(extra))
+      - name: Verify PLC model against both Valve profiles and command delivery policy
+        shell: python
+        run: |
+          import json, pathlib, xml.etree.ElementTree as ET
+          model = json.loads(pathlib.Path('docs/component-ui/examples/valve.json').read_text(encoding='utf8'))
+          inputs = [model['signals'][path] for path in model['semantics']['inputs'].values()]
+          assert len(inputs) == 6 and all(s['plcType'] == 'BOOL' and s['access'] == 'read' for s in inputs)
+          for asset in ['NexPlc_Valve', 'NexFuxa_ValveSymbol']:
+              svg = ET.parse(f'custom/widgets/valves/{asset}.svg')
+              profile = json.loads(svg.find('.//{*}metadata[@data-fuxa-binding-profile="1"]').text)
+              assert profile['version'] == 1
+              assert sorted(profile['bindings'].values()) == sorted(s['tagNameTemplate'] for s in inputs)
+          assert set(model['commands']) == {'Extend', 'Retract', 'Reset', 'LifetimeReset'}
+          for command in model['commands'].values():
+              assert model['signals'][command['signal']]['access'] == 'write'
+              assert command['write']['delivery'] == 'onlineOnceNoRestore'
+      - run: node --test client/test/nexfuxa.test.mjs custom/widgets/valves/NexPlc_Valve.test.cjs
+
+  server-tests:
+    runs-on: ubuntu-24.04
+    services:
+      questdb:
+        image: questdb/questdb:9.2.3
+        ports: ['8812:8812', '9000:9000']
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+        env:
+          QUESTDB_HOST: 127.0.0.1
+
+  client-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci --prefix client
+      - name: Install browser for Node and Python regressions
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/pip" install playwright==1.56.0
+          cd client
+          npx --no-install playwright install --with-deps chromium
+          "$RUNNER_TEMP/browser/bin/playwright" install --only-shell chromium
+      - run: node --test test/*.test.cjs
+        working-directory: client
+      - run: npm --prefix client run build -- --configuration production
+        env:
+          NG_BUILD_MAX_WORKERS: '2'
+          NODE_OPTIONS: --max-old-space-size=6144
+      - name: Test Widget, Valve, Faceplate and View instances against the production client
+        run: |
+          npm ci --prefix server
+          for suite in widget-prefix valve-symbol faceplate view-instance; do
+            "$RUNNER_TEMP/browser/bin/python" "client/test/$suite-e2e.py"
+          done
+
+  docker-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: docker build --build-arg INSTALL_ODBC=false --tag nexfuxa:ci .
