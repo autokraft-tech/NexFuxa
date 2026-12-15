@@ -1,3 +1,4 @@
+import { ViewAdapter, hasWidgets, childView, options } from '../nexfuxa/adapter';
 import {
     AfterViewInit,
     Component,
@@ -12,10 +13,10 @@ import {
     ViewChild,
     ViewContainerRef
 } from '@angular/core';
-import { Subject, Subscription, take, takeUntil } from 'rxjs';
+import { Subject, Subscription, take } from 'rxjs';
 import { ChangeDetectorRef } from '@angular/core';
 
-import { Event, GaugeEvent, GaugeEventActionType, GaugeSettings, GaugeProperty, GaugeEventType, GaugeRangeProperty, GaugeStatus, Hmi, View, ViewType, Variable, ZoomModeType, InputOptionType, DocAlignType, DictionaryGaugeSettings, GaugeEventRelativeFromType, ViewEventType, InputActionEscType, IPropertyVariable, DocProfile, WidgetProperty } from '../_models/hmi';
+import { Event, GaugeEvent, GaugeEventActionType, GaugeSettings, GaugeProperty, GaugeEventType, GaugeRangeProperty, GaugeStatus, Hmi, View, ViewType, Variable, ZoomModeType, InputOptionType, DocAlignType, DictionaryGaugeSettings, GaugeEventRelativeFromType, ViewEventType, InputActionEscType, IPropertyVariable, DocProfile } from '../_models/hmi';
 import { GaugesManager } from '../gauges/gauges.component';
 import { Utils } from '../_helpers/utils';
 import { ScriptParam, SCRIPT_PARAMS_MAP, ScriptParamType } from '../_models/script';
@@ -27,14 +28,13 @@ import { NgxTouchKeyboardDirective } from '../framework/ngx-touch-keyboard/ngx-t
 import { HmiService } from '../_services/hmi.service';
 import { EndPointApi } from '../_helpers/endpointapi';
 import { HtmlSelectComponent } from '../gauges/controls/html-select/html-select.component';
+import { HtmlButtonComponent } from '../gauges/controls/html-button/html-button.component';
 import { FuxaViewDialogComponent, FuxaViewDialogData } from './fuxa-view-dialog/fuxa-view-dialog.component';
 import { DialogPosition as DialogPosition, MatDialog as MatDialog } from '@angular/material/dialog';
 import { WebcamPlayerDialogComponent, WebcamPlayerDialogData } from '../gui-helpers/webcam-player/webcam-player-dialog/webcam-player-dialog.component';
-import { Device, DevicesUtils, PlaceholderDevice, Tag } from '../_models/device';
+import { DevicesUtils, PlaceholderDevice, Tag } from '../_models/device';
 import { LanguageService } from '../_services/language.service';
 import { EventUtils } from '../_helpers/event-utils';
-import { ViewRuntimeContext } from '../_helpers/view-runtime-context';
-import { WidgetBindingResolver, WidgetPrefixBinding } from '../_helpers/widget-binding';
 
 declare var SVG: any;
 
@@ -53,10 +53,10 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
     @Input() gaugesManager: GaugesManager;        // gauges.component
     @Input() parentcards: CardModel[];
     @Input() sourceDeviceId: string;
-    @Input() faceplateBinding?: WidgetPrefixBinding;
-    bindingErrors: { widget: string; message: string }[] = [];
+    @Input() viewIdPrefix: string;
     @Output() onclose = new EventEmitter();
     @Output() ongoto: EventEmitter<string> = new EventEmitter();
+    @Output() onpage: EventEmitter<PageNavigationRequest> = new EventEmitter();
 
     @ViewChild('dataContainer', {static: false}) dataContainer: ElementRef;
     @ViewChild('inputDialogRef', {static: false}) inputDialogRef: ElementRef;
@@ -83,47 +83,13 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
     private viewRenderDelay = 0; // Delay to render view after loading SVG content
 
     private subscriptionOnChange: Subscription;
-    private prefixWidgets: GaugeSettings[] = [];
     protected staticValues: any = {};
     protected plainVariableMapping: VariableMappingDictionary = {};
     private destroy$ = new Subject<void>();
     private loadOk = false;
-    runtime: ViewRuntimeContext;
-    get viewDefinitionId(): string { return this.runtime?.viewDefinitionId; }
-    get viewInstanceId(): string { return this.runtime?.viewInstanceId; }
-    private destroyed = false;
-    private loadGeneration = 0;
-    private renderTimer: ReturnType<typeof setTimeout>;
-    private ownedDialogs = new Set<any>();
-    private ownedCards = new Set<CardModel>();
-
-    private releaseRuntime() {
-        clearTimeout(this.renderTimer);
-        clearTimeout(this.inputDialog.timer);
-        if (!this.runtime) return;
-        this.gaugesManager.unbindGauge(this.viewInstanceId);
-        this.hmiService.releaseViewTags(this.viewInstanceId);
-        this.runtime.destroy(this.dataContainer.nativeElement);
-        this.clearGaugeStatus();
-        this.viewContainerRef.clear();
-        this.mapControls = {};
-        this.prefixWidgets = [];
-        this.bindingErrors = [];
-        this.staticValues = {};
-        this.ownedDialogs.forEach(dialog => dialog.close());
-        this.ownedDialogs.clear();
-        if (this.parentcards) {
-            this.ownedCards.forEach(card => {
-                const index = this.parentcards.indexOf(card);
-                if (index >= 0) this.parentcards.splice(index, 1);
-            });
-        }
-        this.ownedCards.clear();
-        this.closeAllCards();
-        this.iframes = [];
-        this.runtime = null;
-    }
     private zIndexCounter = 1000;
+
+    private buttonActionDisposers: Array<() => void> = [];
 
     constructor(
         private translateService: TranslateService,
@@ -139,51 +105,6 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
 
     ngOnInit() {
         this.loadVariableMapping();
-        this.hmiService.onDeviceChanged.pipe(takeUntil(this.destroy$)).subscribe((event: any) => {
-            if (event.status !== 'connect-ok') this.invalidatePrefixWidgets(event.id);
-            this.prefixWidgets.forEach(widget => this.updateSymbolContext(widget));
-        });
-        this.hmiService.onServerConnection$.pipe(takeUntil(this.destroy$)).subscribe(connected => {
-            if (!connected) this.invalidatePrefixWidgets();
-            this.prefixWidgets.forEach(widget => this.updateSymbolContext(widget));
-        });
-    }
-
-    private invalidatePrefixWidgets(deviceId?: string) {
-        for (const widget of this.prefixWidgets) {
-            if (deviceId && widget.property.prefixBinding?.deviceId !== deviceId && !this.symbolDeviceIds(widget).includes(deviceId)) continue;
-            const module: any = window[widget.property.scriptContent?.moduleId];
-            if (widget.property.svgContent?.includes('data-nexfuxa-valve-symbol')) {
-                module?.setContext?.({ connected: false, viewInstanceId: this.viewInstanceId });
-            }
-            for (const variable of widget.property.varsToBind || []) {
-                if (widget.property.bindingProfile?.bindings[variable.originalName] === undefined) continue;
-                module?.putValue?.(variable.name, null);
-                if (this.mapGaugeStatus[widget.id]) delete this.mapGaugeStatus[widget.id].variablesValue[variable.variableId];
-                if (this.hmiService.variables[variable.variableId]) this.hmiService.variables[variable.variableId].value = null;
-            }
-        }
-    }
-
-    private symbolDeviceIds(widget: GaugeSettings): string[] {
-        if (!widget.property.svgContent?.includes('data-nexfuxa-valve-symbol')) return [];
-        const ids = widget.property.varsToBind?.filter(variable =>
-            widget.property.bindingProfile?.bindings[variable.originalName] !== undefined).map(variable => variable.variableId) || [];
-        return (Object.values(this.projectService.getDevices()) as Device[]).filter(device =>
-            Object.values(device.tags || {}).some(tag => ids.includes(tag.id))).map(device => device.id);
-    }
-
-    private updateSymbolContext(widget: GaugeSettings) {
-        if (!widget.property.svgContent?.includes('data-nexfuxa-valve-symbol')) return;
-        const module: any = window[widget.property.scriptContent?.moduleId];
-        if (!module?.setContext) return;
-        const ids = widget.property.prefixBinding ? [widget.property.prefixBinding.deviceId] : this.symbolDeviceIds(widget);
-        const offline = !this.hmiService.onServerConnection$.value || ids.some(id => {
-            const device = this.projectService.getDeviceFromId(id);
-            const status = this.hmiService.deviceStatuses[id];
-            return device && (!device.enabled || status && status !== 'connect-ok');
-        });
-        module.setContext({ connected: !offline, viewInstanceId: this.viewInstanceId });
     }
 
     ngAfterViewInit() {
@@ -199,33 +120,37 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
         //     });
         // }
         try {
-            this.gaugesManager.emitBindedSignals(this.viewInstanceId);
+            this.gaugesManager.emitBindedSignals(this.id);
         } catch (err) {
             console.error(err);
         }
     }
 
+    private widgets = new ViewAdapter();
+
     ngOnDestroy() {
+        this.widgets.close();
         try {
-            const instanceId = this.viewInstanceId;
-            this.destroyed = true;
-            ++this.loadGeneration;
             this.destroy$.next(null);
             this.destroy$.complete();
-            this.releaseRuntime();
+            this.gaugesManager.unbindGauge(this.id);
+            this.hmiService.viewsTagsSubscribe(this.gaugesManager.getBindedSignalsId());
+            this.clearGaugeStatus();
             if (this.subscriptionOnChange) {
                 this.subscriptionOnChange.unsubscribe();
             }
             if (this['subscriptionOnGaugeEvent']) {
                 this['subscriptionOnGaugeEvent'].unsubscribe();
             }
+            this.buttonActionDisposers.forEach(dispose => dispose());
+            this.buttonActionDisposers = []; // prevent running dispose again if ngOnDestroy is called multiple times
             if (this.inputDialogRef) {
-                this.inputDialogRef.nativeElement.remove();
+                this.inputDialogRef.nativeElement.style.display = 'none';
             }
             // Execute onClose script
             this.view?.property?.events?.forEach(event => {
                 if (event.type === Utils.getEnumKey(ViewEventType, ViewEventType.onclose)) {
-                    this.onRunScript(event, instanceId);
+                    this.onRunScript(event);
                 }
             });
         } catch (err) {
@@ -274,8 +199,6 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
      * @param view
      */
     public loadHmi(view: View, legacyProfile?: boolean) {
-        if (this.destroyed) return;
-        const generation = ++this.loadGeneration;
         this.viewLoaded = false;
         this.viewRenderDelay = 0;
         if (this.loadOk || !view) {
@@ -284,7 +207,7 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
         }
         if (this.projectService.isViewLazy(view)) {
             this.resolveView(view).then(resolvedView => {
-                if (!this.destroyed && generation === this.loadGeneration) this.loadResolvedHmi(resolvedView, legacyProfile);
+                this.loadResolvedHmi(resolvedView, legacyProfile);
             });
             return;
         }
@@ -292,17 +215,31 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     private loadResolvedHmi(view: View, legacyProfile?: boolean) {
-        if (this.destroyed) return;
         if (!view) {
             this.viewLoaded = true;
             return;
         }
+        // Scope repeated views with variable mappings or embedded widgets.
+        if (this.viewIdPrefix && (this.hasVariablesMapping() || hasWidgets(view))) {
+            view = FuxaViewComponent.scopeView(view, this.viewIdPrefix);
+        }
         try {
+            view = this.widgets.prepare(view, Object.values(this.projectService.getDevices()), this.viewIdPrefix);
             if (!this.hmi) {
                 this.hmi = this.projectService.getHmi();
             }
-            this.releaseRuntime();
-            this.dataContainer.nativeElement.innerHTML = '';
+            if (this.id) {
+                try {
+                    this.gaugesManager.unbindGauge(this.id);
+                    this.clearGaugeStatus();
+                    this.viewContainerRef.clear();
+                    this.buttonActionDisposers.forEach(dispose => dispose());
+                    this.buttonActionDisposers = [];
+                    this.dataContainer.nativeElement.innerHTML = '';
+                } catch (err) {
+                    console.error(err);
+                }
+            }
             if (view?.id) {
                 this.id = view.id;
                 this.view = view;
@@ -322,10 +259,9 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
                     FuxaViewComponent.setAlignStyle(view.profile.align, this.dataContainer.nativeElement);
                 }
             }
-            this.runtime = new ViewRuntimeContext(view, this.dataContainer.nativeElement, this.faceplateBinding);
-            this.view = this.runtime.view;
             this.changeDetector.detectChanges();
             this.loadWatch(this.view);
+            this.widgets.report(this.dataContainer.nativeElement);
             this.onResize();
 
             if (view) {
@@ -341,9 +277,7 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
             console.error('FUXA loadHmi error', err);
         } finally {
             // Garantisce sempre il completamento
-            const generation = this.loadGeneration;
-            this.renderTimer = setTimeout(() => {
-                if (this.destroyed || generation !== this.loadGeneration) return;
+            setTimeout(() => {
                 this.viewLoaded = true;
                 this.changeDetector.detectChanges();
             }, this.viewRenderDelay);
@@ -366,7 +300,6 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
      */
     private loadWatch(view: View) {
         if (view && view.items) {
-            this.prefixWidgets = [];
             this.mapControls = {};
             const device = this.projectService.getDeviceFromId(this.sourceDeviceId);
             let sourceTags: Tag[] | null = device?.tags ? Object.values(device.tags) : null;
@@ -392,30 +325,15 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
                 }
                 try {
                     // check language translation
-                    if (items[key].property?.prefixBinding || items[key].property?.inheritFaceplateBinding) {
-                        this.prefixWidgets.push(items[key]);
-                        const results = WidgetBindingResolver.apply(items[key].property, Object.values(this.projectService.getDevices()), this.runtime.faceplateBinding);
-                        if (items[key].property.inheritFaceplateBinding) {
-                            // Effective config is attached only to this runtime clone, for validity and nested opens.
-                            items[key].property.prefixBinding = this.runtime.faceplateBinding || {deviceId: '', parameters: {}};
-                        }
-                        results.filter(result => result.error).forEach(result => {
-                            const message = `${result.parameter || 'Binding'}: ${result.tagName ? result.tagName + ' — ' : ''}${result.error}`;
-                            this.bindingErrors.push({widget: items[key].name || key, message});
-                        });
-                    }
                     const textTranslated = this.languageService.getTranslation(items[key].property?.text);
                     // init gauge and TagId
                     let gauge = this.gaugesManager.initElementAdded(items[key], this.resolver, this.viewContainerRef, true, this, textTranslated, sourceTags);
+                    this.widgets.mount(gauge, items[key].property, this.hmiService);
                     if (gauge) {
                         this.mapControls[key] = gauge;
                     }
-                    if (items[key].property?.svgContent?.includes('data-nexfuxa-valve-symbol')) {
-                        if (!this.prefixWidgets.includes(items[key])) this.prefixWidgets.push(items[key]);
-                        this.updateSymbolContext(items[key]);
-                    }
                     // bind mouse/key events, signals in gage will be subscribe for notify changes in backend
-                    this.gaugesManager.bindGauge(gauge, this.viewInstanceId, items[key], sourceTags,
+                    this.gaugesManager.bindGauge(gauge, this.id, items[key], sourceTags,
                         (gaToBindMouseEvents) => {
                             this.onBindMouseEvents(gaToBindMouseEvents);
                         },
@@ -444,13 +362,9 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
                             }
                         }
                         // get the the last signal value in memory of gauge, is important that last one is the value (variableId)
-                        const prefixDevice = gaugeSetting.property.prefixBinding?.deviceId;
-                        const status = this.hmiService.deviceStatuses[prefixDevice];
-                        if (!prefixDevice || (!status || status === 'connect-ok') && this.projectService.getDeviceFromId(prefixDevice)?.enabled) {
-                            variables = variables.concat(this.gaugesManager.getBindSignalsValue(items[key]));
-                        }
+                        variables = variables.concat(this.gaugesManager.getBindSignalsValue(items[key], sourceTags));
                         if (variables.length) {
-                            let svgeles = this.getSvgElements(gaugeSetting.id);
+                            let svgeles = FuxaViewComponent.getSvgElements(gaugeSetting.id);
                             for (let y = 0; y < svgeles.length; y++) {
                                 variables.forEach(variable => {
                                     this.gaugesManager.processValue(gaugeSetting, svgeles[y], variable, gaugeStatus);
@@ -494,8 +408,7 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
                 });
             }
             // set subscription to server
-            this.hmiService.viewsTagsSubscribe(this.hmiService.getViewTags(this.viewInstanceId), true, this.viewInstanceId);
-            this.gaugesManager.emitBindedSignals(this.viewInstanceId);
+            this.hmiService.viewsTagsSubscribe(this.gaugesManager.getBindedSignalsId(), true);
         }
     }
 
@@ -503,13 +416,13 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
         if (sig.value !== undefined) {
             try {
                 // take all gauges settings binded to the signal id in this view
-                let gas = this.gaugesManager.getGaugeSettings(this.viewInstanceId, sig.id);
+                let gas = this.gaugesManager.getGaugeSettings(this.id, sig.id);
                 if (gas) {
                     for (let i = 0; i < gas.length; i++) {
                         let gaugeSetting = gas[i];
                         let gaugeStatus = this.getGaugeStatus(gaugeSetting);
-                        if (this.checkStatusValue(gaugeSetting.id, gaugeStatus, sig) || gaugeSetting.property.svgContent?.includes('data-nexfuxa-valve-symbol')) {
-                            let svgeles = this.getSvgElements(gaugeSetting.id);
+                        if (this.checkStatusValue(gaugeSetting.id, gaugeStatus, sig)) {
+                            let svgeles = FuxaViewComponent.getSvgElements(gaugeSetting.id);
                             for (let y = 0; y < svgeles.length; y++) {
                                 this.gaugesManager.processValue(gaugeSetting, svgeles[y], sig, gaugeStatus);
                             }
@@ -554,7 +467,7 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
                 continue;
             }
             this.applyVariableMappingTo(property, sourceTags);
-            (property as WidgetProperty).varsToBind?.forEach(variable => this.applyVariableMappingTo(variable, sourceTags));
+            this.widgets.mapManual(property, variable => this.applyVariableMappingTo(variable, sourceTags));
             if (property.actions) {
                 property.actions.forEach(action => {
                     this.applyVariableMappingTo(action, sourceTags);
@@ -634,15 +547,12 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
      * @param ga
      */
     private onBindMouseEvents(ga: GaugeSettings) {
-        let self = this;
-        let svgele = this.getSvgElement(ga.id);
+        let self = this.parent || this;
+        let svgele = FuxaViewComponent.getSvgElement(ga.id);
         let clickTimeout;
-        this.runtime?.cleanups.push(() => {
-            clearTimeout(clickTimeout);
-            svgele?.off();
-        });
 
         if (svgele) {
+            this.widgets.life.own(() => { clearTimeout(clickTimeout); svgele.off(); });
             let dblclickEvents = self.gaugesManager.getBindMouseEvent(ga, GaugeEventType.dblclick);
             let clickEvents = self.gaugesManager.getBindMouseEvent(ga, GaugeEventType.click);
             if (clickEvents?.length > 0) {
@@ -696,11 +606,17 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
                     self.runEvents(self, ga, ev, mouseOutEvents);
                 });
             }
+            if (HtmlButtonComponent.hasButtonAction(ga)) {
+                self.bindButtonAction(ga, svgele.node);
+            }
         }
     }
 
-    private faceplateOptions(ga: GaugeSettings, options: any) {
-        return {...options, faceplateBinding: ViewRuntimeContext.snapshotBinding(ga.property?.prefixBinding)};
+    private bindButtonAction(ga: GaugeSettings, element: HTMLElement) {
+        this.buttonActionDisposers.push(HtmlButtonComponent.bindAction(ga, element, {
+            read: () => this.hmiService.variables[ga.property.variableId]?.value,
+            write: (value: string) => this.gaugesManager.putSignalValue(ga.property.variableId, value)
+        }));
     }
 
     public runEvents(self: any, ga: GaugeSettings, ev: any, events: any) {
@@ -708,11 +624,11 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
             let actindex = Object.keys(GaugeEventActionType).indexOf(events[i].action);
             let eventTypes = Object.values(GaugeEventActionType);
             if (eventTypes.indexOf(GaugeEventActionType.onpage) === actindex) {
-                self.loadPage(ev, events[i].actparam, events[i].actoptions);
+                self.onPageRequest({ event: ev, viewref: events[i].actparam, options: events[i].actoptions });
             } else if (eventTypes.indexOf(GaugeEventActionType.onwindow) === actindex) {
-                self.onOpenCard(ga.id, ev, events[i].actparam, this.faceplateOptions(ga, events[i].actoptions));
+                self.onOpenCard(ga.id, ev, events[i].actparam, options(ga.property, self.view, events[i].actoptions));
             } else if (eventTypes.indexOf(GaugeEventActionType.ondialog) === actindex) {
-                self.openDialog(ev, events[i].actparam, this.faceplateOptions(ga, events[i].actoptions));
+                self.openDialog(ev, events[i].actparam, options(ga.property, self.view, events[i].actoptions));
             } else if (eventTypes.indexOf(GaugeEventActionType.onSetValue) === actindex) {
                 self.onSetValue(ga, events[i]);
             } else if (eventTypes.indexOf(GaugeEventActionType.onToggleValue) === actindex) {
@@ -817,7 +733,7 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
                         self.gaugeInputCurrent = htmlevent.dom.value;
                         document.body.appendChild(self.inputDialogRef.nativeElement);
                         HtmlInputComponent.checkInputType(self.inputValueRef.nativeElement, htmlevent.ga.property?.options);
-                        self.runtime?.schedule(() => {
+                        setTimeout(() => {
                             self.inputValueRef.nativeElement.focus();
                         }, 300);
                     }
@@ -854,7 +770,7 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
                 htmlevent.dom.onblur = function(ev) {
                     // Update variable value in case it has changed while input had focus
                     let variables = self.gaugesManager.getBindSignalsValue(htmlevent.ga);
-                    let svgeles = self.getSvgElements(htmlevent.ga.id);
+                    let svgeles = FuxaViewComponent.getSvgElements(htmlevent.ga.id);
                     if (variables.length && svgeles.length) {
                         if (htmlevent.ga?.type !== HtmlInputComponent.TypeTag && !HtmlInputComponent.InputDateTimeType.includes(htmlevent.ga?.property.options?.type)) {
                             self.gaugesManager.processValue(htmlevent.ga, svgeles[0], variables[0], new GaugeStatus());
@@ -888,7 +804,7 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
         if (htmlevent.ga?.property?.options?.updated &&
             (htmlevent.ga.property.options.updatedEsc || htmlevent.ga.property.options.actionOnEsc === InputActionEscType.update)) {
             //ToDo there is definitely a better way
-            this.runtime?.schedule(() => {
+            setTimeout(() => {
                 const gaugeStatus = this.getGaugeStatus(htmlevent.ga);
                 const currentInputValue = gaugeStatus?.variablesValue[htmlevent.ga?.property?.variableId];
                 if (!Utils.isNullOrUndefined(currentInputValue)) {
@@ -938,7 +854,9 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
                 break;
             }
         }
-        return this.resolveView(view);
+        const owner = this.widgets.life;
+        const resolved = await this.resolveView(view);
+        return owner.closed ? null : resolved;
     }
 
     private async resolveView(view: View): Promise<View> {
@@ -960,34 +878,107 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
         if (!view) {
             return null;
         }
-        return { ...view, profile: view.profile ?? new DocProfile(), items: view.items ?? {}, variables: view.variables ?? {} };
+        view.profile = view.profile ?? new DocProfile();
+        view.items = view.items ?? {};
+        view.variables = view.variables ?? {};
+        return view;
     }
 
-    private getSvgElements(svgid: string) {
-        const element = this.getSvgElement(svgid);
-        return element ? [element] : [];
+    /**
+     * true if the view is bound with at least one context variable
+     */
+    private hasVariablesMapping(): boolean {
+        return Array.isArray(this.variablesMapping) && this.variablesMapping.some(mapping => !!mapping?.from?.variableId);
     }
 
-    private getSvgElement(svgid: string) {
-        const root: HTMLElement = this.dataContainer.nativeElement;
-        const node = Array.from(root.querySelectorAll('[id]')).find(element => element.id === svgid);
-        return node ? SVG.adopt(node) : undefined;
+    /**
+     * return a copy of the view with gauge ids prefixed, to keep multiple instances of the same view (panels) unique
+     * @param view
+     * @param prefix
+     */
+    private static scopeView(view: View, prefix: string): View {
+        const scoped: View = JSON.parse(JSON.stringify(view));
+        const originalIds = new Set<string>(Object.keys(view.items ?? {}));
+
+        const newItems: any = {};
+        for (const key in scoped.items) {
+            if (!Object.prototype.hasOwnProperty.call(scoped.items, key)) {
+                continue;
+            }
+            const newKey = prefix + key;
+            const item: any = scoped.items[key];
+            if (!item) {
+                continue;
+            }
+            item.id = newKey;
+            item.property?.events?.forEach((evt: any) => {
+                if (evt?.actparam && originalIds.has(evt.actparam)) {
+                    evt.actparam = prefix + evt.actparam;
+                }
+                if (evt?.actoptions?.panelId && originalIds.has(evt.actoptions.panelId)) {
+                    evt.actoptions.panelId = prefix + evt.actoptions.panelId;
+                }
+            });
+            newItems[newKey] = item;
+        }
+        scoped.items = newItems;
+
+        if (scoped.svgcontent) {
+            // unique view id so instances of the same view don't share gauge bindings
+            scoped.id = prefix + view.id;
+            scoped.svgcontent = scoped.svgcontent
+                .replace(/(\s)id="([^"]+)"/g, (_m, sep, id) => originalIds.has(id) ? `${sep}id="${prefix}${id}"` : _m)
+                .replace(/(xlink:)?href="#([^"]+)"/g, (_m, xlink, id) =>
+                    originalIds.has(id) ? `${xlink ?? ''}href="#${prefix}${id}"` : _m)
+                .replace(/url\(#([^)]+)\)/g, (_m, id) =>
+                    originalIds.has(id) ? `url(#${prefix}${id})` : _m);
+        }
+
+        return scoped;
+    }
+
+    private static getSvgElements(svgid: string) {
+        let ele = document.getElementsByTagName('svg');
+        let result = [];
+        for (let i = 0; i < ele.length; i++) {
+            let svgItems = ele[i].getElementById(svgid);
+            if (svgItems) {
+                result.push(SVG.adopt(svgItems));
+            }
+        }
+        return result;
+    }
+
+    private static getSvgElement(svgid: string) {
+        let ele = document.getElementsByTagName('svg');
+        for (let i = 0; i < ele.length; i++) {
+            let svgItems = ele[i].getElementById(svgid);
+            if (svgItems) {
+                return SVG.adopt(svgItems);
+            }
+        }
     }
 
     private closeAllCards(): void {
-        this.cards.forEach(card => card.owner?.ownedCards.delete(card));
         this.cards = [];
     }
 
+    onPageRequest(request: PageNavigationRequest) {
+        if (this.child) {
+            this.onpage.emit(request);
+            return;
+        }
+        return this.loadPage(request.event, request.viewref, request.options);
+    }
+
     async loadPage(param: any, viewref: string, options: any) {
-        const generation = ++this.loadGeneration;
         let view: View = await this.getView(viewref);
-        if (this.destroyed || generation !== this.loadGeneration) return;
         this.closeAllCards();
         if (view) {
-            this.loadVariableMapping(options?.variablesMapping || []);
-            this.sourceDeviceId = options?.sourceDeviceId;
-            this.faceplateBinding = ViewRuntimeContext.snapshotBinding(options?.faceplateBinding);
+            if (options?.variablesMapping) {
+                this.loadVariableMapping(options.variablesMapping);
+            }
+            this.sourceDeviceId = options.sourceDeviceId;
             this.loadHmi(view, true);
             if (param?.scaleMode) {
                 Utils.resizeViewRev(this.dataContainer.nativeElement, this.dataContainer.nativeElement.parentElement?.parentElement, param.scaleMode);
@@ -996,21 +987,19 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     async openDialog(event, viewref: string, options: any = {}) {
-        options = {...options, faceplateBinding: ViewRuntimeContext.snapshotBinding(options.faceplateBinding)};
-        const generation = this.loadGeneration;
         const view = await this.getView(viewref);
-        if (this.destroyed || generation !== this.loadGeneration) return;
         if (!view) {
             return;
         }
         let dialogData = <FuxaViewDialogData>{
-            view: view,
+            view: childView(view, options),
             bkColor: 'transparent',
             variablesMapping: options.variablesMapping,
             disableDefaultClose: options.hideClose,
             gaugesManager: this.gaugesManager,
             sourceDeviceId: options.sourceDeviceId,
-            faceplateBinding: ViewRuntimeContext.snapshotBinding(options.faceplateBinding)
+            onPage: request => this.onPageRequest(request),
+            viewIdPrefix: Utils.getShortGUID('dlg_', '') + '-'
         };
         let dialogRef = this.fuxaDialog.open(FuxaViewDialogComponent, {
             panelClass: 'fuxa-dialog-property',
@@ -1019,13 +1008,11 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
             autoFocus: false,
             position: { top: '60px' }
         });
-        this.ownedDialogs.add(dialogRef);
-        dialogRef.afterClosed().pipe(takeUntil(this.destroy$)).subscribe(() => this.ownedDialogs.delete(dialogRef));
+        dialogRef.afterClosed().subscribe();
     }
 
     bringCardToFront(card: any) {
         card.zIndex = this.nextZIndex();
-        card.owner = this;
     }
 
     private nextZIndex(): number {
@@ -1039,20 +1026,17 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     async onOpenCard(id: string, event: PointerEvent | TouchEvent | any, viewref: string, options: any = {}) {
-        options = {...options, faceplateBinding: ViewRuntimeContext.snapshotBinding(options.faceplateBinding)};
         if (options?.singleCard) {
-            this.closeAllCards();
+            this.cards = [];
             this.changeDetector.detectChanges();
         }
-        const generation = this.loadGeneration;
         let view: View = await this.getView(viewref);
-        if (this.destroyed || generation !== this.loadGeneration) return;
         if (!view) {
             return;
         }
         // check existing card
         let card = null;
-        (this.parentcards ?? this.cards).forEach(c => {
+        this.cards.forEach(c => {
             if (c.id === id) {
                 card = c;
             }
@@ -1075,14 +1059,11 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
         }
         card.width = view.profile?.width ?? 1024;
         card.height = view.profile?.height ?? 768;
-        card.view = view;
+        card.view = childView(view, options);
         card.variablesMapping = options?.variablesMapping;
         card.disableDefaultClose = options?.hideClose;
         card.sourceDeviceId = options?.sourceDeviceId;
-        card.faceplateBinding = ViewRuntimeContext.snapshotBinding(options?.faceplateBinding);
         card.zIndex = this.nextZIndex();
-        this.ownedCards.add(card);
-        console.log('index', card.zIndex);
         if (this.parentcards) {
             this.parentcards.push(card);
         } else {
@@ -1141,9 +1122,7 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     onCloseCard(card: CardModel) {
-        card.owner?.ownedCards.delete(card);
-        const index = this.cards.indexOf(card);
-        if (index >= 0) this.cards.splice(index, 1);
+        this.cards.splice(this.cards.indexOf(card), 1);
     }
 
     private onClose($event) {
@@ -1162,7 +1141,7 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
 
     onSetInput(ga: GaugeSettings, event: GaugeEvent) {
         if (event.actparam) {
-            let ele = this.getSvgElement(this.runtime?.ids[event.actparam] || event.actparam)?.node;
+            let ele = document.getElementById(event.actparam);
             if (ele) {
                 let input = null;
                 for (let i = 0; i < GaugesManager.GaugeWithProperty.length; i++) {
@@ -1179,7 +1158,7 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
         }
     }
 
-    onRunScript(event: GaugeEvent, instanceId: string = this.viewInstanceId) {
+    onRunScript(event: GaugeEvent) {
         if (event.actparam) {
             let torun = Utils.clone(this.projectService.getScripts().find(dataScript => dataScript.id == event.actparam));
             if (!torun) {
@@ -1195,7 +1174,7 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
                     }
                 });
             }
-            this.scriptService.runScript(torun, true, instanceId).pipe(takeUntil(this.destroy$)).subscribe(result => {
+            this.scriptService.runScript(torun, true, undefined, this.widgets.objects(this.mapControls)).subscribe(result => {
             }, err => {
                 console.error(err);
             });
@@ -1203,9 +1182,7 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     async onMonitor(gaugeSettings: GaugeSettings, event: any, viewref: string, options: any = {}) {
-        const generation = this.loadGeneration;
         const view = await this.getView(viewref);
-        if (this.destroyed || generation !== this.loadGeneration) return;
         if (!view) {
             return;
         }
@@ -1225,8 +1202,7 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
             data: dialogData,
             position: pos
         });
-        this.ownedDialogs.add(dialogRef);
-        dialogRef.afterClosed().pipe(takeUntil(this.destroy$)).subscribe(() => this.ownedDialogs.delete(dialogRef));
+        dialogRef.afterClosed().subscribe();
     }
 
     onSetViewToPanel(event: GaugeEvent) {
@@ -1356,6 +1332,12 @@ export class FuxaViewComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 }
 
+export interface PageNavigationRequest {
+    event: any;
+    viewref: string;
+    options: any;
+}
+
 interface VariableMappingType {
     variableId: string;
     variableValue: any;
@@ -1375,8 +1357,6 @@ interface GaugePropertyExt extends GaugeProperty {
 }
 
 export class CardModel {
-    owner?: FuxaViewComponent;
-    faceplateBinding?: WidgetPrefixBinding;
     public id: string;
     public name: string;
     public link: string;

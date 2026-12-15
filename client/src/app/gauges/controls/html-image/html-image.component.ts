@@ -1,3 +1,4 @@
+import { profile, readOnly } from '../../../nexfuxa/adapter';
 import { Component } from '@angular/core';
 import { GaugeBaseComponent } from '../../gauge-base/gauge-base.component';
 import {
@@ -15,7 +16,6 @@ import { ShapesComponent } from '../../shapes/shapes.component';
 import { EndPointApi } from '../../../_helpers/endpointapi';
 import { SvgUtils, WidgetPropertyVariable } from '../../../_helpers/svg-utils';
 import { DeviceType } from '../../../_models/device';
-import { ValveSymbolRuntime } from '../../../_helpers/valve-symbol';
 
 declare var SVG: any;
 
@@ -50,13 +50,8 @@ export class HtmlImageComponent extends GaugeBaseComponent {
         super();
     }
 
-    static destroyValveSymbols(root: Element) {
-        root?.querySelectorAll('[data-fuxa-module]').forEach(node => {
-            if (!node.querySelector('metadata[data-nexfuxa-valve-symbol]')) return;
-            const id = node.getAttribute('data-fuxa-module');
-            try { (window[id] as any)?.destroy?.(); }
-            finally { delete window[id]; }
-        });
+    static getBackgroundElement(element: Element): Element {
+        return Array.from(element.children).find(child => child.tagName === 'rect');
     }
 
     static initElement(gaugeSettings: GaugeSettings, isview: boolean): HTMLElement {
@@ -68,37 +63,11 @@ export class HtmlImageComponent extends GaugeBaseComponent {
             if (svgImageContainer) {
                 let svgContent = gaugeSettings.property.svgContent ?? localStorage.getItem(gaugeSettings.property.address);
                 if (SvgUtils.isSVG(gaugeSettings.property.address) && svgContent) {
-                    const previousModule = svgImageContainer.getAttribute('data-fuxa-module');
-                    if (previousModule && Object.prototype.hasOwnProperty.call(window, previousModule)) {
-                        (window[previousModule] as any)?.destroy?.();
-                        window[previousModule] = undefined;
-                        Reflect.deleteProperty(window, previousModule);
-                    }
                     svgImageContainer.innerHTML = '';
                     svgImageContainer.setAttribute('type', HtmlImageComponent.propertyWidgetType);
                     const parser = new DOMParser();
                     const svgDocument = parser.parseFromString(svgContent, 'image/svg+xml');
                     const svgElement = svgDocument.querySelector('svg');
-                    const profile = svgElement.querySelector('metadata[data-fuxa-binding-profile]');
-                    if (profile && !gaugeSettings.property.bindingProfile) {
-                        try {
-                            gaugeSettings.property.bindingProfile = JSON.parse(profile.textContent);
-                        } catch {
-                            console.error('Invalid Widget Binding Profile JSON');
-                        }
-                    }
-                    const symbolDefinition = svgElement.querySelector('metadata[data-nexfuxa-valve-symbol]');
-                    if (symbolDefinition) {
-                        const definition = JSON.parse(symbolDefinition.textContent);
-                        const variant = gaugeSettings.property.layout?.symbolVariant ?? gaugeSettings.property.componentUi?.layout?.symbolVariant ?? definition.layouts.defaultVariant;
-                        if (svgElement.getAttribute('data-symbol-variant') !== variant) {
-                            const layout = definition.layouts.variants[variant];
-                            if (!layout) throw Error(`Invalid Valve Symbol layout: ${variant}`);
-                            svgElement.setAttribute('width', String(layout.viewBox[2]));
-                            svgElement.setAttribute('height', String(layout.viewBox[3]));
-                            svgElement.setAttribute('data-symbol-variant', variant);
-                        }
-                    }
                     const originSize = SvgUtils.getSvgSize(svgElement);
                     SvgUtils.resizeSvgNodes(svgImageContainer.parentElement.parentElement, originSize);
                     svgImageContainer.parentElement?.parentElement?.removeAttribute('stroke');
@@ -117,6 +86,7 @@ export class HtmlImageComponent extends GaugeBaseComponent {
                         svgImageContainer.appendChild(svgElement);
                         gaugeSettings.property = <WidgetProperty>{
                             ...gaugeSettings.property,
+                            ...profile(svgElement),
                             type: HtmlImageComponent.propertyWidgetType,
                             svgGuid: svgGuid,
                             svgContent: svgImageContainer.innerHTML,
@@ -124,37 +94,13 @@ export class HtmlImageComponent extends GaugeBaseComponent {
                             varsToBind: Utils.mergeArray([widgetResult?.vars, gaugeSettings.property.varsToBind], 'originalName')
                         };
                     } else {
-                        // Saved/duplicated Widgets must have independent DOM and script state.
-                        const guid = Utils.getShortGUID('', '_');
-                        const ids = SvgUtils.renameIdsInSvg(svgElement, guid, gaugeSettings.property.svgGuid);
-                        const script = gaugeSettings.property.scriptContent;
-                        if (script?.content) {
-                            const moduleId = `wModule_${guid}`;
-                            script.content = SvgUtils.replaceIdsInScript(script.content, ids)
-                                .replace(new RegExp(`\\b${script.moduleId}\\b`, 'g'), moduleId);
-                            script.moduleId = moduleId;
-                        }
                         svgImageContainer.appendChild(svgElement);
-                        gaugeSettings.property.svgGuid = guid;
-                        gaugeSettings.property.svgContent = svgImageContainer.innerHTML;
                     }
                     if (gaugeSettings.property.scriptContent) {
                         const newScript = document.createElement('script');
-                        newScript.textContent = '(function(){' + SvgUtils.initWidget(gaugeSettings.property.scriptContent.content, gaugeSettings.property.varsToBind) + '\n})();';
+                        newScript.textContent = SvgUtils.initWidget(gaugeSettings.property.scriptContent.content, gaugeSettings.property.varsToBind);
                         document.body.appendChild(newScript);
                         newScript.remove();
-                        svgImageContainer.setAttribute('data-fuxa-module', gaugeSettings.property.scriptContent.moduleId);
-                        const definition = svgElement.querySelector('metadata[data-nexfuxa-valve-symbol]');
-                        if (definition) {
-                            const runtime = new ValveSymbolRuntime(svgElement, JSON.parse(definition.textContent), gaugeSettings.property);
-                            const module: any = window[gaugeSettings.property.scriptContent.moduleId];
-                            module.putValue = runtime.putValue.bind(runtime);
-                            module.putSample = runtime.putValue.bind(runtime);
-                            module.setContext = runtime.setContext.bind(runtime);
-                            module.getSnapshot = runtime.getSnapshot.bind(runtime);
-                            module.destroy = runtime.destroy.bind(runtime);
-                            runtime.setContext({});
-                        }
                     }
                 } else {
                     svgImageContainer.innerHTML = '';
@@ -282,12 +228,9 @@ export class HtmlImageComponent extends GaugeBaseComponent {
                     // check widget
                     if (ga.property.type === HtmlImageComponent.propertyWidgetType && ga.property.scriptContent && ga.property.varsToBind?.length) {
                         const scriptContent = ga.property.scriptContent;
-                        if (window[scriptContent.moduleId]['putValue']) {
-                            const widgetVars = ga.property.varsToBind.filter((varToBind: WidgetPropertyVariable) => varToBind.variableId === sig.id);
-                            for (const widgetVar of widgetVars) {
-                                if (ga.property.svgContent?.includes('data-nexfuxa-valve-symbol') && window[scriptContent.moduleId]['putSample']) {
-                                    window[scriptContent.moduleId]['putSample'](widgetVar.name, sig.value, sig.quality);
-                                } else {
+                        if (!readOnly(ga.property) && window[scriptContent.moduleId]?.['putValue']) {
+                            for (const widgetVar of ga.property.varsToBind) {
+                                if (widgetVar.variableId === sig.id) {
                                     window[scriptContent.moduleId]['putValue'](widgetVar.name, sig.value);
                                 }
                             }
@@ -301,11 +244,14 @@ export class HtmlImageComponent extends GaugeBaseComponent {
     }
 
     static bindEvents(ga: GaugeSettings, callback?: any): Event {
-        if (ga.property.svgContent?.includes('data-nexfuxa-valve-symbol')) return null;
-        if (!ga.property.prefixBinding && !ga.property.inheritFaceplateBinding && ga.property.type === HtmlImageComponent.propertyWidgetType && ga.property.scriptContent && ga.property.varsToBind?.length) {
+        if (ga.property.type === HtmlImageComponent.propertyWidgetType && ga.property.scriptContent && ga.property.varsToBind?.length) {
             const scriptContent = ga.property.scriptContent;
-            if (window[scriptContent.moduleId]?.['postValue']) {
-                window[scriptContent.moduleId]['postValue'] = (varName, value) => {
+            const widgetModule = window[scriptContent.moduleId];
+            if (!widgetModule) {
+                console.error(`Module (${scriptContent.moduleId}) not found!`);
+            } else if (!readOnly(ga.property) && widgetModule['postValue']) {
+                // postValue is optional: display-only widgets define just putValue
+                widgetModule['postValue'] = (varName, value) => {
                     const widgetVar = <WidgetPropertyVariable>ga.property.varsToBind?.find((varToBind: WidgetPropertyVariable) => varToBind.name === varName);
                     if (widgetVar) {
                         let event = new Event();
@@ -318,8 +264,6 @@ export class HtmlImageComponent extends GaugeBaseComponent {
                         console.error(`Variable name (${varName}) not found!`);
                     }
                 };
-            } else {
-                console.error(`Module (${scriptContent.moduleId}) or postValue function not found!`);
             }
         }
         return null;

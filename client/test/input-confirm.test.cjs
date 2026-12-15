@@ -28,8 +28,8 @@ function runtime(nodeName = 'INPUT', valid = true) {
     }
     vm.runInNewContext(outputText, { exports, KeyboardEvent, require: name => imports[name] || {} }, { filename });
     const { FuxaViewComponent } = exports;
+    FuxaViewComponent.getSvgElements = () => [];
     const view = Object.create(FuxaViewComponent.prototype);
-    view.getSvgElements = () => [];
     const writes = [], scripts = [], warnings = [];
     view.hmi = { layout: { inputdialog: 'false' } };
     view.gaugesManager = { putEvent: event => writes.push(event.value), getBindSignalsValue: () => [] };

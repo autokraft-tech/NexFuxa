@@ -1,17 +1,19 @@
 # --- STAGE 1: Angular Client Builder ---
-FROM node:18-bookworm AS client-builder
+FROM node:22-bookworm AS client-builder
 WORKDIR /usr/src/app/client
 COPY client/package*.json ./
 RUN npm install --no-audit --no-fund
 COPY client/ ./
-COPY docs/component-ui/contract.ts ../docs/component-ui/contract.ts
 RUN npm run build -- --configuration production
 
 # --- STAGE 2: Server & Native Dependencies Builder ---
-FROM node:18-bookworm AS server-builder
+FROM node:22-bookworm AS server-builder
 # Define build arguments with defaults
 ARG NODE_SNAP=false
 ARG INSTALL_ODBC=true
+# Node-RED is an optional plugin in FUXA; the image ships it preinstalled.
+# Default "4" installs the latest 4.x release.
+ARG NODE_RED_VERSION=4
 
 WORKDIR /usr/src/app/FUXA
 
@@ -29,6 +31,9 @@ RUN npm prune --production
 
 # Optional Snap7 installation
 RUN if [ "$NODE_SNAP" = "true" ]; then npm install node-snap7; fi
+
+# Preinstall Node-RED (saved to the image's package.json so later installs keep it)
+RUN npm install --no-audit --no-fund node-red@${NODE_RED_VERSION}
 
 # Force rebuild of SQLite for the container
 RUN npm install --build-from-source --sqlite=/usr/bin sqlite3
@@ -48,7 +53,7 @@ RUN rm -rf test
 RUN npm run build
 
 # --- STAGE 3: Runner ---
-FROM node:18-bookworm-slim
+FROM node:22-bookworm-slim
 ARG INSTALL_ODBC=true
 WORKDIR /usr/src/app/FUXA
 
@@ -69,8 +74,6 @@ COPY --from=server-builder /opt/microsoft/ /opt/microsoft/
 
 # 1. Copy Server
 COPY --from=server-builder /usr/src/app/FUXA/server ./server
-COPY tools/plc-device-model/model.cjs tools/plc-device-model/fuxa.cjs tools/plc-device-model/csv.cjs tools/plc-device-model/generator.cjs ./tools/plc-device-model/
-COPY tools/plc-device-model/models/valve.v1.json ./tools/plc-device-model/models/
 
 # 2. Copy Client
 COPY --from=client-builder /usr/src/app/client/dist ./client/dist

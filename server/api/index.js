@@ -10,7 +10,6 @@ const authJwt = require('./jwt-helper');
 const rateLimit = require("express-rate-limit");
 
 var prjApi = require('./projects');
-var plcDeviceModels = require('./plc-device-models');
 var authApi = require('./auth');
 var usersApi = require('./users');
 var apiKeysApi = require('./apikeys');
@@ -48,18 +47,6 @@ function init(_server, _runtime) {
 			}
 
             var maxApiRequestSize = runtime.settings.apiMaxLength || '100mb';
-            apiApp.use('/api/plc-device-models', function(req, res, next) {
-                if (req.method === 'POST' && !req.is('application/json')) {
-                    return res.status(415).json({ error: 'invalid_content_type', message: 'JSON request required' });
-                }
-                next();
-            }, bodyParser.json({limit: '100kb'}));
-            apiApp.use('/api/plc-device-models', function(err, req, res, next) {
-                res.status(err.status === 413 ? 413 : 400).json({
-                    error: err.status === 413 ? 'request_too_large' : 'invalid_json',
-                    message: err.status === 413 ? 'Request exceeds 100 KB' : 'Invalid JSON request'
-                });
-            });
             apiApp.use(bodyParser.json({limit:maxApiRequestSize}));
             apiApp.use(bodyParser.urlencoded({limit:maxApiRequestSize, extended: true}));
             authJwt.init(runtime.settings.secureEnabled, runtime.settings.secretCode, runtime.settings.tokenExpiresIn);
@@ -83,7 +70,6 @@ function init(_server, _runtime) {
 
             prjApi.init(runtime, authMiddleware, verifyGroups);
             apiApp.use(prjApi.app());
-            apiApp.use(plcDeviceModels.app(runtime, authMiddleware, verifyGroups));
             usersApi.init(runtime, authMiddleware, verifyGroups);
             apiApp.use(usersApi.app());
             alarmsApi.init(runtime, authMiddleware, verifyGroups);
@@ -270,6 +256,8 @@ function getPublicSettings(settings) {
 function getSanitizedSettings(settings) {
     const tosend = JSON.parse(JSON.stringify(settings));
     delete tosend.secretCode;
+    // TLS options may contain private key and certificate material.
+    delete tosend.https;
     if (tosend.smtp) {
         delete tosend.smtp.password;
     }
@@ -358,11 +346,11 @@ async function getCurrentTokenUser(req) {
 
     try {
         const users = await runtime.users.getUsers({ username: req.userId });
-        if (users && users.length && !utils.isNullOrUndefined(users[0].groups)) {
+        if (users && users.length && (!utils.isNullOrUndefined(users[0].groups) || runtime.settings.userRole)) {
             return {
                 username: users[0].username,
                 fullname: users[0].fullname,
-                groups: users[0].groups,
+                groups: utils.isNullOrUndefined(users[0].groups) ? 0 : users[0].groups,
                 info: users[0].info
             };
         }

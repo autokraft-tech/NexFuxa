@@ -55,9 +55,7 @@ export class ScriptService {
         (window as any).fuxaScriptAPI = api;
     }
 
-    private runtimeViewId?: string;
-
-    runScript(script: Script, toLogEvent: boolean = true, viewInstanceId?: string): Observable<any> {
+    runScript(script: Script, toLogEvent: boolean = true, consoleOutput?: (args: any[]) => void, lookup?: (name: string) => any): Observable<any> {
         return new Observable((observer) => {
             const permission = this.authService.checkPermission(script, true);
             if (permission?.enabled === false) {
@@ -70,7 +68,7 @@ export class ScriptService {
                 if (environment.serverEnabled) {
                     let header = new HttpHeaders({ 'Content-Type': 'application/json' });
                     let params = { script: script, toLogEvent: toLogEvent };
-                    return this.http.post<any>(this.endPointConfig + '/api/runscript', { headers: header, params: params }).subscribe(result => {
+                    this.http.post<any>(this.endPointConfig + '/api/runscript', { headers: header, params: params }).subscribe(result => {
                         observer.next(result);
                         observer.complete();
                     }, err => {
@@ -98,11 +96,22 @@ export class ScriptService {
                 try {
                     const code = `${parameterToAdd}${script.code}`;
                     const asyncText = script.sync ? 'function' : 'async function';
-                    const callText = `${asyncText} ${script.name}() {\n${this.addSysFunctions(code, script.name)} \n }\n${script.name}.call(this);\n`;
-                    // Each invocation keeps its receiver across await; never mutate the singleton scope.
-                    const executionService = Object.create(this) as ScriptService;
-                    executionService.runtimeViewId = viewInstanceId;
-                    const result = function() { return eval(callText); }.call(executionService);
+                    const callText = `${asyncText} ${script.name}() {\n${this.addSysFunctions(code, script.name, !!lookup)} \n }\n${script.name}.call(this);\n`;
+                    let scriptConsole = console;
+                    if (consoleOutput) {
+                        scriptConsole = Object.create(console);
+                        for (const level of ['log', 'info', 'warn', 'error'] as const) {
+                            scriptConsole[level] = (...args: any[]) => {
+                                console[level](...args);
+                                consoleOutput(args);
+                            };
+                        }
+                    }
+                    // Give this execution its own console without changing the
+                    // browser console or capturing another running script's logs.
+                    const execute = (console: Console, getObject = lookup,
+                        invokeObject = (name, method, ...args) => getObject(name)?.[method]?.(...args)) => eval(callText);
+                    const result = execute(scriptConsole);
 
                     if (result && typeof result.then === 'function') {
                         result
@@ -139,7 +148,7 @@ export class ScriptService {
         }
     }
 
-    private addSysFunctions(scriptCode: string, sourceScriptName?: string): string {
+    private addSysFunctions(scriptCode: string, sourceScriptName?: string, scoped = false): string {
         const sourceScriptNameParam = JSON.stringify(sourceScriptName || null);
         let code = scriptCode.replace(/\$getTag\(/g, `await this.$getTagForScript(${sourceScriptNameParam}, `);
         code = code.replace(/\$setTag\(/g, 'this.$setTag(');
@@ -153,8 +162,8 @@ export class ScriptService {
         code = code.replace(/\$setDeviceProperty\(/g, 'await this.$setDeviceProperty(');
         code = code.replace(/\$setAdapterToDevice\(/g, 'this.$setAdapterToDevice(');
         code = code.replace(/\$resolveAdapterTagId\(/g, 'this.$resolveAdapterTagId(');
-        code = code.replace(/\$invokeObject\(/g, 'this.$invokeObject(');
-        code = code.replace(/\$getObject\(/g, 'this.$getObject(');
+        code = code.replace(/\$invokeObject\(/g, scoped ? 'invokeObject(' : 'this.$invokeObject(');
+        code = code.replace(/\$getObject\(/g, scoped ? 'getObject(' : 'this.$getObject(');
         code = code.replace(/\$runServerScript\(/g, 'this.$runServerScript(');
         code = code.replace(/\$getHistoricalTags\(/g, 'this.$getHistoricalTags(');
         code = code.replace(/\$sendMessage\(/g, 'this.$sendMessage(');
@@ -237,15 +246,15 @@ export class ScriptService {
     }
 
     public $invokeObject(gaugeName: string, fncName: string, ...params: any[]) {
-        const gauge = this.$getObject(gaugeName);
-        if (gauge?.[fncName]) {
+        const gauge = this.hmiService.getGaugeMapped(gaugeName);
+        if (gauge[fncName]) {
             return gauge[fncName](...params);
         }
         return null;
     }
 
     public $getObject(gaugeName: string) {
-        const gauge = this.hmiService.getGaugeMapped(gaugeName, this.runtimeViewId);
+        const gauge = this.hmiService.getGaugeMapped(gaugeName);
         return gauge;
     }
 

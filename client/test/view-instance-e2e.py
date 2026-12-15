@@ -53,7 +53,7 @@ def run_browser(url, server):
         def click(name):
             old_count = page.locator('app-fuxa-view-dialog').count()
             # Material's modal backdrop blocks physical clicks on the host while a dialog is open.
-            host.locator(f'[id^="{name}__view_instance_"]').first.dispatch_event('click')
+            host.locator(f'[id="{name}"]').first.dispatch_event('click')
             if name in ['da', 'db', 'same']:
                 expect(page.locator('app-fuxa-view-dialog')).to_have_count(old_count + 1)
                 expect(page.locator('app-fuxa-view-dialog').last.locator('[id^="statusText_"]')).to_have_count(1)
@@ -73,8 +73,8 @@ def run_browser(url, server):
             expect(status(a)).to_have_text('EXTENDED')
             expect(status(b)).to_have_text('RETRACTED')
             if errors: raise AssertionError(errors)
-            expect(a.locator('[id^="I-HXI_value__"]')).to_have_value('1')
-            expect(b.locator('[id^="I-HXI_value__"]')).to_have_value('0')
+            expect(a.locator('[id^="I-HXI_value"]')).to_have_value('1')
+            expect(b.locator('[id^="I-HXI_value"]')).to_have_value('0')
             expect(a.locator('chart-uplot')).to_have_count(1)
             expect(b.locator('app-data-table')).to_have_count(1)
             values('V101', 1)
@@ -84,14 +84,14 @@ def run_browser(url, server):
         click('da'); click('db')
         expect(dialogs).to_have_count(2)
         live(dialogs.nth(0), dialogs.nth(1))
-        dialogs.nth(0).locator('[id^="script__"]').dispatch_event('click')
+        dialogs.nth(0).locator('[id$="-script"]').dispatch_event('click')
         expect(dialogs.nth(0).locator('chart-uplot')).to_contain_text('Local script executed')
         expect(dialogs.nth(1).locator('chart-uplot')).not_to_contain_text('Local script executed')
         page.screenshot(path=str(Path(tempfile.gettempdir()) / 'nexfuxa-view-instance-dialogs.png'))
         close_dialog(0)
         values('V102', 0)
         expect(status(dialogs.first)).to_have_text('EXTENDED')
-        dialogs.first.locator('[id^="script__"]').dispatch_event('click')
+        dialogs.first.locator('[id$="-script"]').dispatch_event('click')
         expect(dialogs.first.locator('chart-uplot')).to_contain_text('Local script executed')
         click('da')
         live(dialogs.nth(1), dialogs.nth(0))
@@ -120,11 +120,11 @@ def run_browser(url, server):
         values('V101', 0)
         expect(status(dialogs.first)).to_have_text('EXTENDED')
         # Panel, main page and modal render the same definition concurrently.
-        expect(host.locator('[id^="panel__"] app-fuxa-view [id^="statusText_"]')).to_have_count(1)
+        expect(host.locator('[id="panel"] app-fuxa-view [id^="statusText_"]')).to_have_count(1)
         ids = page.locator('app-fuxa-view [id]').evaluate_all('(nodes) => nodes.map(n => n.id)')
         assert len(ids) == len(set(ids)), ['duplicate runtime DOM IDs', sorted({id for id in ids if ids.count(id) > 1})]
-        assert page.locator('[id^="decor__"]').first.get_attribute('fill').startswith('url(#paint__view_instance_')
-        assert page.locator('[id^="decor__"]').first.evaluate('(node)=>getComputedStyle(node).stroke') == 'rgb(255, 255, 255)'
+        assert page.locator('[id^="decor_"]').first.get_attribute('fill').startswith('url(#paint_')
+        assert page.locator('[id^="decor_"]').first.evaluate('(node)=>getComputedStyle(node).stroke') == 'rgb(255, 255, 255)'
         # Reconnect the actual Socket.IO transport, preserving mounted views.
         emit('fixture-disconnect', {})
         page.wait_for_timeout(2200)
@@ -150,7 +150,7 @@ def run_browser(url, server):
             expect(dialogs).to_have_count(1)
             values('V101', 0)
             expect(status(dialogs.first)).to_have_text('EXTENDED')
-            dialogs.first.locator('[id^="close__view_instance_"]').dispatch_event('click')
+            dialogs.first.locator('[id$="-close"]').dispatch_event('click')
             expect(dialogs).to_have_count(0)
         assert resources() == baseline, (baseline, resources())
         emit('fixture-assert-tags', [])
@@ -161,7 +161,7 @@ def run_browser(url, server):
         with page.expect_request('**/api/project/view/slowface'):
             click('slow')
         click('nav')
-        expect(host.locator('[id^="da__"]')).to_have_count(0)
+        expect(host.locator('[id="da"]')).to_have_count(0)
         expect(host.locator('[id^="statusText_"]')).to_have_count(1)
         assert len(pending) == 1
         slow_view = next(view for view in before['hmi']['views'] if view['id'] == 'slowface')

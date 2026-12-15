@@ -33,6 +33,12 @@ export class Device {
     tags: DictionaryTag;
     /** Generic EtherNet/IP I/O modules */
     modules?: { [id: string]: EthernetIPModule };
+    /** Groups permission of the device: bits 0-7 write, bits 8-15 read (void = full for everyone) */
+    permission?: number;
+    /** Roles permission of the device: show = read, enabled = write (void = full for everyone) */
+    permissionRoles?: TagPermissionRoles;
+    /** True: the device permission is inherited by all its tags too, otherwise only for the device operations (enable, property) */
+    permissionTags?: boolean;
 
     constructor(_id: string) {
         this.id = _id;
@@ -42,7 +48,7 @@ export class Device {
         id: 'Device id, GUID',
         name: 'Device name',
         enabled: 'Enabled',
-        type: 'Device Type: FuxaServer | SiemensS7 | OPCUA | BACnet | ModbusRTU | ModbusTCP | WebAPI | MQTTclient | internal | EthernetIP | GenericEthernetIP | ADSclient | Gpio | WebCam | MELSEC | REDIS',
+        type: 'Device Type: FuxaServer | SiemensS7 | OPCUA | BACnet | ModbusRTU | ModbusTCP | WebAPI | MQTTclient | internal | EthernetIP | GenericEthernetIP | ADSclient | Gpio | WebCam | MELSEC | REDIS | SNMP',
         polling: 'Polling interval in millisec., check changed value after ask value, by OPCUA there is a monitor',
         property: 'Connection property depending of type',
         tags: 'Tags list of Tag',
@@ -55,6 +61,11 @@ export class Device {
 
 interface DictionaryTag {
     [id: string]: Tag;
+}
+
+export interface TagPermissionRoles {
+    show: string[];
+    enabled: string[];
 }
 
 export class Tag {
@@ -110,6 +121,10 @@ export class Tag {
 
     /** Generic EtherNet/IP tag configuration */
     enipOptions?: EnipTagOptions;
+    /** Groups permission bitmask: bits 0-7 write, bits 8-15 read (void = full for everyone) */
+    permission?: number;
+    /** Roles permission: show = read, enabled = write (void = full for everyone) */
+    permissionRoles?: TagPermissionRoles;
 
 
     constructor(_id: string) {
@@ -269,7 +284,7 @@ export class DeviceNetProperty {
     stopbits: string;
     /** Serial parity used for Modbus RTU connection */
     parity: string;
-    /** Options settings used for Modbus tockenized frame, redis for field */
+    /** Options settings used for Modbus tockenized frame, redis for field, SNMP for SnmpOptions */
     options: string;
     /** Method flag used for WebAPI (GET/POST) */
     method: string;
@@ -283,13 +298,26 @@ export class DeviceNetProperty {
     socketReuse?: string;
     /** Force FC16 for Modbus RTU/TCP write operations */
     forceFC16?: boolean;
+    /** S7 driver backend: 'snap7' (native, default) or 'nodes7' (pure JS) */
+    driver?: string;
+    /** S7 nodes7: local TSAP (hex, e.g. 0x0100) */
+    tsapLocal?: string;
+    /** S7 nodes7: remote TSAP (hex, e.g. 0x0201) */
+    tsapRemote?: string;
     /** MELSEC */
     ascii?: boolean;
     octalIO?: boolean;
+    /** MELSEC MC protocol frame: '1E' (default) or '3E' (Q/L/iQ built-in Ethernet) */
+    frame?: string;
+    /** Connection timeout (ms), used by MELSEC and by the S7 nodes7 driver */
     timeout?: number;
 
     static descriptor = {
         address: 'Device address (IP)',
+        driver: 'S7 driver backend',
+        tsapLocal: 'S7 nodes7 local TSAP',
+        tsapRemote: 'S7 nodes7 remote TSAP',
+        timeout: 'Connection timeout (ms)',
         // port: 'Address port',
         // slot: 'Slot number used for Siemens S7 connection',
         // rack: 'Rack number used for Siemens S7 connection',
@@ -320,6 +348,12 @@ export class DeviceSecurity {
     certificateFileName: string;
     privateKeyFileName: string;
     caCertificateFileName: string;
+    /** SNMP v3 privacy (encryption) key, the authentication key is in password */
+    privKey: string;
+    /** IoTHTTP bearer token */
+    token: string;
+    /** IoTHTTP API key */
+    apiKey: string;
 }
 
 export enum DeviceType {
@@ -330,6 +364,7 @@ export enum DeviceType {
     ModbusRTU = 'ModbusRTU',
     ModbusTCP = 'ModbusTCP',
     WebAPI = 'WebAPI',
+    IoTHTTP = 'IoTHTTP',
     MQTTclient = 'MQTTclient',
     internal = 'internal',
     EthernetIP = 'EthernetIP',
@@ -340,7 +375,8 @@ export enum DeviceType {
     GPIO = 'GPIO',
     WebCam = 'WebCam',
     MELSEC = 'MELSEC',
-    REDIS = 'REDIS'
+    REDIS = 'REDIS',
+    SNMP = 'SNMP'
     // Template: 'template'
 }
 
@@ -444,6 +480,74 @@ export class RedisOptions {
             args: []
           }
     };
+}
+
+export enum SnmpVersion {
+    v1 = 'v1',
+    v2c = 'v2c',
+    v3 = 'v3'
+}
+
+export enum SnmpTransport {
+    udp4 = 'udp4',
+    udp6 = 'udp6'
+}
+
+export enum SnmpSecurityLevel {
+    noAuthNoPriv = 'noAuthNoPriv',
+    authNoPriv = 'authNoPriv',
+    authPriv = 'authPriv'
+}
+
+export enum SnmpAuthProtocol {
+    md5 = 'md5',
+    sha = 'sha',
+    sha224 = 'sha224',
+    sha256 = 'sha256',
+    sha384 = 'sha384',
+    sha512 = 'sha512'
+}
+
+export enum SnmpPrivProtocol {
+    des = 'des',
+    aes = 'aes',
+    aes256b = 'aes256b',
+    aes256r = 'aes256r'
+}
+
+/** Keys match the net-snmp ObjectType names, used for the SET encoding and the read coercion */
+export enum SnmpTagType {
+    Integer = 'Integer',
+    OctetString = 'OctetString',
+    Hex = 'Hex',
+    Counter32 = 'Counter32',
+    Gauge32 = 'Gauge32',
+    Unsigned32 = 'Unsigned32',
+    TimeTicks = 'TimeTicks',
+    Counter64 = 'Counter64',
+    IpAddress = 'IpAddress',
+    OID = 'OID',
+    Boolean = 'Boolean'
+}
+
+export class SnmpOptions {
+    version: SnmpVersion = SnmpVersion.v3;
+    transport: SnmpTransport = SnmpTransport.udp4;
+    /** Request timeout in millisec., keep timeout * (retries + 1) below the polling interval (default 3000) */
+    timeout = 1000;
+    retries = 1;
+    /** SNMP v3 */
+    securityLevel: SnmpSecurityLevel = SnmpSecurityLevel.authPriv;
+    authProtocol: SnmpAuthProtocol = SnmpAuthProtocol.sha256;
+    privProtocol: SnmpPrivProtocol = SnmpPrivProtocol.aes;
+    context = '';
+    /** OIDs for each GET request */
+    maxOidsPerRequest = 25;
+    /** Consecutive polls without answer before reconnect */
+    offlineAfterTimeouts = 3;
+    /** Receive the traps/informs sent by the agent, with the same credentials of the session */
+    trapsEnabled = false;
+    trapPort = 162;
 }
 
 export enum ModbusOptionType {

@@ -18,6 +18,11 @@ Add a **MQTT** connection and a topic subscription
 Add a **WebAPI** connection and a Tag of the JSON result
 ![](images/fuxa-webapi.gif)
 
+**SNMP**
+
+Add a **SNMP** connection to read and write the objects of a SNMP agent (v1, v2c or v3), with MIB names, scan of the agent and traps.
+See [HowTo SNMP](HowTo-SNMP.md).
+
 **Tag Options**
 
 If you have any Tag types which don't have a defined data type you can set this. For example TIME data type is no a defined type, but the base data type is normally int64 or uint64 and the time is in milliseconds.
@@ -37,13 +42,4 @@ Here is the read script which returns the array element
 Here is the write script returning the actual tag value
 
 ![image](https://github.com/user-attachments/assets/51cfad3f-9354-45e5-a0a5-206507d1ca93)
-
-## PLC Tag Generator
-
-For ADS device model generation, saved tasks, versioned models, Preview/Apply and import/export, see the [PLC Tag Generator guide](https://github.com/autokraft-tech/NexFuxa/blob/nexfuxa/tools/plc-device-model/README.md#online-plc-tag-generator).
-
-## Generic EtherNet/IP
-
-Install the optional `st-ethernet-ip` connection plugin in **Plugins**, then select **Generic EtherNet/IP** when adding a Device. This is separate from the existing Allen Bradley and Omron device types. Configure the device address and, where needed, routing/module options. Discovery requires administrator access and queries the server network, not the browser network.
-
-The Tag editor supports symbolic, explicit and assembly I/O sources. Select the source and its corresponding address/type fields for the actual device; discovery alone does not prove that Tag reads or writes are supported. An absent optional plugin does not prevent FUXA startup. Existing ADS Devices retain their PLC Tag Generator entry and naming/binding rules.
+ 

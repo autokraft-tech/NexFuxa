@@ -1,7 +1,4 @@
-<div  [ngStyle]="{ visibility: viewLoaded ? 'visible' : 'hidden' }" #dataContainer class="view-container" [id]="viewInstanceId + '_content'">
-</div>
-<div *ngIf="bindingErrors.length" class="runtime-binding-errors" role="alert" aria-label="Binding errors">
-    <div *ngFor="let error of bindingErrors"><strong>{{error.widget}}</strong>: {{error.message}}</div>
+<div  [ngStyle]="{ visibility: viewLoaded ? 'visible' : 'hidden' }" #dataContainer class="view-container" [id]="(viewIdPrefix || '') + 'content'">
 </div>
 <div *ngFor="let card of cards; let i = index"
      (pointerdown)="bringCardToFront(card)"
@@ -22,14 +19,15 @@
     </div>
 
     <app-fuxa-view (onclose)="onCloseCard(card)"
+                   (onpage)="onPageRequest($event)"
                    [child]='true'
                    [gaugesManager]="gaugesManager"
                    [hmi]="hmi"
                    [parentcards]="cards"
                    [variablesMapping]="card.variablesMapping"
                    [view]="card.view"
-                   [faceplateBinding]="card.faceplateBinding"
-                   [sourceDeviceId]="card.sourceDeviceId">
+                   [sourceDeviceId]="card.sourceDeviceId"
+                   [viewIdPrefix]="card.id + '-'">
     </app-fuxa-view>
 </div>
 <div (rzResizing)="onIframeResizing(iframe, $event)" *ngFor="let iframe of iframes; let i = index" [handle]="iframeHandle" [style.height]="(iframe.height + 22) + 'px'"

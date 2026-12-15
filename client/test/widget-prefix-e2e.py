@@ -33,8 +33,8 @@ def run_browser(url, server):
         page.goto(url + '/home/Prefix%20Binding%20Fixture')
         assert page.evaluate('navigator.language') == 'en-US'
         assert page.evaluate('new Intl.Locale(navigator.language).baseName') == 'en-US'
-        a = page.locator('[id^="widget_V101__"] [id^="statusText_"]')
-        b = page.locator('[id^="widget_V102__"] [id^="statusText_"]')
+        a = page.locator('[id^="widget_V101"] [id^="statusText_"]')
+        b = page.locator('[id^="widget_V102"] [id^="statusText_"]')
         expect(a).to_have_text('WAITING FOR DATA')
         expect(b).to_have_text('WAITING FOR DATA')
         emit('device-status:changed', dict(id=DEVICE, status='connect-ok'))
@@ -88,7 +88,7 @@ def run_browser(url, server):
         response = page.request.post(url + '/api/projectData', data=dict(cmd='set-view', data=view))
         assert response.ok
         page.reload()
-        expect(page.locator('[id^="widget_V101__"]')).to_have_count(0)
+        expect(page.locator('[id^="widget_V101"]')).to_have_count(0)
         expect(b).to_have_text('WAITING FOR DATA')
         emit('device-status:changed', dict(id=DEVICE, status='connect-ok'))
         values('V102', 1)

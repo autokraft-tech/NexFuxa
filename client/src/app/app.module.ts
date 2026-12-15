@@ -45,8 +45,6 @@ import { ScriptPermissionComponent } from './scripts/script-permission/script-pe
 import { LanguageTextListComponent } from './language/language-text-list/language-text-list.component';
 import { LabComponent } from './lab/lab.component';
 import { DeviceComponent } from './device/device.component';
-import { PlcDeviceModelsComponent } from './device/plc-device-models/plc-device-models.component';
-import { PlcTagPropertiesComponent } from './device/plc-device-models/plc-tag-properties.component';
 import { DevicePropertyComponent } from './device/device-property/device-property.component';
 import { DeviceEnipmoduleComponent } from './device/device-enipmodule/device-enipmodule.component';
 import { TagOptionsComponent } from './device/tag-options/tag-options.component';
@@ -135,6 +133,7 @@ import { PipePropertyComponent } from './gauges/controls/pipe/pipe-property/pipe
 import { PipeComponent } from './gauges/controls/pipe/pipe.component';
 import { SliderComponent } from './gauges/controls/slider/slider.component';
 import { SliderPropertyComponent } from './gauges/controls/slider/slider-property/slider-property.component';
+import { ButtonActionPropertyComponent } from './gauges/controls/html-button/button-action-property/button-action-property.component';
 import { HtmlSwitchPropertyComponent } from './gauges/controls/html-switch/html-switch-property/html-switch-property.component';
 
 import { NgxUplotComponent } from './gui-helpers/ngx-uplot/ngx-uplot.component';
@@ -192,12 +191,14 @@ import { TagPropertyEditInternalComponent } from './device/tag-property/tag-prop
 import { TagPropertyEditOpcuaComponent } from './device/tag-property/tag-property-edit-opcua/tag-property-edit-opcua.component';
 import { TagPropertyEditBacnetComponent } from './device/tag-property/tag-property-edit-bacnet/tag-property-edit-bacnet.component';
 import { TagPropertyEditWebapiComponent } from './device/tag-property/tag-property-edit-webapi/tag-property-edit-webapi.component';
+import { TagPropertyEditIothttpComponent } from './device/tag-property/tag-property-edit-iothttp/tag-property-edit-iothttp.component';
 import { TagPropertyEditEthernetipComponent } from './device/tag-property/tag-property-edit-ethernetip/tag-property-edit-ethernetip.component';
 import { TagPropertyEditGenericEthernetIPComponent } from './device/tag-property/tag-property-edit-generic-ethernetip/tag-property-edit-generic-ethernetip.component';
 import { ViewPropertyComponent } from './editor/view-property/view-property.component';
 import { ResizeDirective } from './_directives/resize.directive';
 import { EditorViewsListComponent } from './editor/editor-views-list/editor-views-list.component';
 import { SvgUtils } from './_helpers/svg-utils';
+import { BindingEditor } from './nexfuxa/adapter-editor';
 import { FlexWidgetPropertyComponent } from './gauges/gauge-property/flex-widget-property/flex-widget-property.component';
 import { GraphSourceEditComponent } from './editor/graph-config/graph-source-edit/graph-source-edit.component';
 import { LibWidgetsComponent } from './resources/lib-widgets/lib-widgets.component';
@@ -239,6 +240,8 @@ import { ApiKeysListComponent } from './apikeys/api-keys-list/api-keys-list.comp
 import { ApiKeyPropertyComponent } from './apikeys/api-key-property/api-key-property.component';
 import { TagPropertyEditRedisComponent } from './device/tag-property/tag-property-edit-redis/tag-property-edit-redis.component';
 import { TagPropertyRedisScanComponent } from './device/tag-property/tag-property-edit-redis/tag-property-redis-scan/tag-property-redis-scan.component';
+import { TagPropertyEditSnmpComponent } from './device/tag-property/tag-property-edit-snmp/tag-property-edit-snmp.component';
+import { TagPropertySnmpScanComponent } from './device/tag-property/tag-property-edit-snmp/tag-property-snmp-scan/tag-property-snmp-scan.component';
 import { OnboardingWizardComponent } from './editor/onboarding-wizard/onboarding-wizard.component';
 import { PluginsListComponent } from './plugins/plugins-list/plugins-list.component';
 import { SectionMessageDialogComponent } from './editor/section-message-dialog/section-message-dialog.component';
@@ -271,8 +274,6 @@ export const myCustomTooltipDefaults: MatTooltipDefaultOptions = {
         AppComponent,
         LabComponent,
         DeviceComponent,
-        PlcDeviceModelsComponent,
-        PlcTagPropertiesComponent,
         DeviceTagSelectionComponent,
         TagPropertyEditS7Component,
         TagPropertyEditServerComponent,
@@ -281,6 +282,7 @@ export const myCustomTooltipDefaults: MatTooltipDefaultOptions = {
         TagPropertyEditOpcuaComponent,
         TagPropertyEditBacnetComponent,
         TagPropertyEditWebapiComponent,
+        TagPropertyEditIothttpComponent,
         TagPropertyEditEthernetipComponent,
         TagPropertyEditGenericEthernetIPComponent,
         TagPropertyEditADSclientComponent,
@@ -329,6 +331,7 @@ export const myCustomTooltipDefaults: MatTooltipDefaultOptions = {
         PipePropertyComponent,
         SliderPropertyComponent,
         HtmlSwitchPropertyComponent,
+        ButtonActionPropertyComponent,
         ShapesComponent,
         ProcEngComponent,
         ApeShapesComponent,
@@ -344,6 +347,7 @@ export const myCustomTooltipDefaults: MatTooltipDefaultOptions = {
         FlexVariableComponent,
         FlexVariablesMappingComponent,
         FlexVariableMapComponent,
+        BindingEditor,
         FlexWidgetPropertyComponent,
         ValueComponent,
         DialogDraggableDirective,
@@ -440,6 +444,8 @@ export const myCustomTooltipDefaults: MatTooltipDefaultOptions = {
         ApiKeyPropertyComponent,
         TagPropertyEditRedisComponent,
         TagPropertyRedisScanComponent,
+        TagPropertyEditSnmpComponent,
+        TagPropertySnmpScanComponent,
         OnboardingWizardComponent,
         PluginsListComponent,
         SectionMessageDialogComponent,
