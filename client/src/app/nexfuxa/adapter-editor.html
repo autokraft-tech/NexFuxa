@@ -1,0 +1,47 @@
+<ng-container *ngIf="mode">
+<div *ngIf="symbol">
+    <mat-form-field><mat-label>Symbol layout</mat-label>
+        <mat-select [(value)]="property.layout.symbolVariant" aria-label="Symbol layout">
+            <mat-option value="compact">Compact · 96 × 112</mat-option>
+            <mat-option value="standard">Standard · 144 × 152</mat-option>
+            <mat-option value="detailed">Detailed · 192 × 184</mat-option>
+        </mat-select>
+    </mat-form-field>
+    <mat-form-field><mat-label>Equipment direction</mat-label>
+        <mat-select [value]="property.componentUi.metadata.direction || 0" (selectionChange)="property.componentUi.metadata.direction = $event.value">
+            <mat-option *ngFor="let angle of [0,90,180,270]" [value]="angle">{{angle}}°</mat-option>
+        </mat-select>
+    </mat-form-field>
+    <mat-form-field><mat-label>Symbol label</mat-label><input matInput [(ngModel)]="property.componentUi.metadata.label"></mat-form-field>
+    <mat-form-field><mat-label>Symbol description</mat-label><input matInput [(ngModel)]="property.componentUi.metadata.description"></mat-form-field>
+</div>
+<mat-form-field><mat-label>Binding Mode</mat-label>
+    <mat-select [value]="mode" (selectionChange)="change($event.value)" aria-label="Binding Mode">
+        <mat-option value="manual">Manual Binding</mat-option>
+        <mat-option value="prefix">Prefix Binding</mat-option>
+        <mat-option value="inherit">Inherit Faceplate Binding</mat-option>
+    </mat-select>
+</mat-form-field>
+<ng-container *ngIf="property.prefixBinding as ctx">
+    <mat-form-field><mat-label>PLC Device</mat-label>
+        <mat-select [(value)]="ctx.deviceId" (selectionChange)="update()" aria-label="PLC Device">
+            <mat-option *ngFor="let d of devices" [value]="d.id">{{d.name}}</mat-option>
+        </mat-select>
+    </mat-form-field>
+    <mat-form-field *ngFor="let key of params"><mat-label>Tag Prefix ({{key}})</mat-label>
+        <input matInput [(ngModel)]="ctx.parameters[key]" (ngModelChange)="update()">
+    </mat-form-field>
+    <details>
+        <summary>Binding Profile</summary>
+        <mat-form-field *ngFor="let entry of property.bindingProfile.bindings | keyvalue">
+            <mat-label>{{entry.key}}</mat-label>
+            <input matInput [(ngModel)]="property.bindingProfile.bindings[$any(entry.key)]" (ngModelChange)="update()">
+        </mat-form-field>
+    </details>
+    <div class="binding-preview">
+        <div class="binding-result" *ngFor="let row of rows" [class.binding-error]="row.error">
+            {{row.parameter}} → {{row.tagName}} · {{row.error || row.tagId}}
+        </div>
+    </div>
+</ng-container>
+</ng-container>

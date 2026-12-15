@@ -1,7 +1,6 @@
 import { GridType } from 'angular-gridster2';
 import { Device, DeviceType, ServerTagType, Tag } from './device';
 import { WidgetPropertyVariable } from '../_helpers/svg-utils';
-import { WidgetBindingProfile, WidgetPrefixBinding } from '../_helpers/widget-binding';
 import { MapsLocation } from './maps';
 
 export class Hmi {
@@ -233,6 +232,27 @@ export class GaugeProperty {
     text: string;               // Text property (used by button)
     icon?: string;              // Optional Material icon (used by button)
     image?: string;             // Optional image resource (used by button)
+    buttonAction?: ButtonActionProperty;    // Optional toggle/press action (used by button)
+}
+
+export enum ButtonActionMode {
+    none = 'none',
+    toggle = 'toggle',
+    press = 'press',
+    set = 'set',
+}
+
+export interface ButtonActionProperty {
+    mode: ButtonActionMode;
+    offValue?: string;          // toggle
+    onValue?: string;           // toggle
+    pressValue?: string;        // press
+    releaseValue?: string;      // press
+    minHoldTime?: number;       // press, seconds (>0, max 3600)
+    setValue?: string;          // set
+    showPressed?: boolean;      // render the button as pressed while active
+    activeLabel?: string;       // optional label shown when the button state changes to active
+    inactiveLabel?: string;     // optional label shown when the button state changes to inactive
 }
 
 export interface PermissionRoles {
@@ -241,15 +261,6 @@ export interface PermissionRoles {
 }
 
 export class WidgetProperty extends GaugeProperty {
-    layout?: { symbolVariant: 'compact' | 'standard' | 'detailed' };
-    componentUi?: {
-        layout?: { symbolVariant: 'compact' | 'standard' | 'detailed' };
-        metadata?: { label?: string; description?: string; direction?: 0 | 90 | 180 | 270 };
-    };
-    inheritFaceplateBinding?: boolean;
-    bindingProfile?: WidgetBindingProfile;
-    prefixBinding?: WidgetPrefixBinding;
-    manualBindings?: WidgetPropertyVariable[];
     type: string;
     scriptContent?: { moduleId: string, content: string };
     svgContent?: string;
@@ -395,6 +406,7 @@ export class GaugeStatus {
 
 export class GaugeActionStatus {
     type: string;
+    animationType?: string;
     timer?: any = null;
     animr?: any = null;
     spool?: any;
@@ -484,6 +496,7 @@ export interface GaugePanelProperty {
     viewName: string;
     variableId: string;
     scaleMode: PropertyScaleModeType;
+    variablesMapping?: any[];
 }
 
 export enum PropertyScaleModeType {
@@ -716,6 +729,8 @@ export class DaqResult {
     gid: string;
     result: any;
     chunk?: DaqChunkType;
+    /** requested tags not authorized to read (returned empty) */
+    unauthorized?: { read?: string[] };
 }
 
 export interface DaqChunkType {

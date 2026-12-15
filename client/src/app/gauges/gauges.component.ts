@@ -65,7 +65,6 @@ export class GaugesManager {
     mapChart = {};
     mapGauges = {};
     mapTable = {};
-    private instanceGauges = new Map<string, Set<string>>();
 
     // list of gauges tags to speed up the check
     static gaugesTags = [];
@@ -77,7 +76,7 @@ export class GaugesManager {
     HtmlImageComponent.TypeTag, HtmlInputComponent.TypeTag, PanelComponent.TypeTag, HtmlSelectComponent.TypeTag, HtmlSwitchComponent.TypeTag];
     // list of gauges tags to check who as events like mouse click
     static GaugeWithActions = [ApeShapesComponent, PipeComponent, ProcEngComponent, ShapesComponent, HtmlButtonComponent, HtmlSelectComponent,
-        ValueComponent, HtmlInputComponent, GaugeSemaphoreComponent, HtmlImageComponent, PanelComponent, HtmlVideoComponent];
+        ValueComponent, HtmlInputComponent, HtmlSwitchComponent, GaugeSemaphoreComponent, HtmlImageComponent, PanelComponent, HtmlVideoComponent];
     // list of gauges components
     static Gauges = [ValueComponent, HtmlInputComponent, HtmlButtonComponent, HtmlBagComponent,
         HtmlSelectComponent, HtmlChartComponent, GaugeProgressComponent, GaugeSemaphoreComponent, ShapesComponent, ProcEngComponent, ApeShapesComponent,
@@ -245,6 +244,8 @@ export class GaugesManager {
             HtmlImageComponent.detectChange(ga, true);
         } else if (ga.type.startsWith(HtmlVideoComponent.TypeTag)) {
             HtmlVideoComponent.initElement(ga);
+        } else if (ga.type.startsWith(PanelComponent.TypeTag)) {
+            PanelComponent.detectChange(ga);
         } else if (elementWithLanguageText) {
             GaugeBaseComponent.setLanguageText(elementWithLanguageText, ga.property?.text);
         } else if (ga.type.startsWith(HtmlInputComponent.TypeTag)) {
@@ -293,8 +294,6 @@ export class GaugesManager {
      * @param bindhtmlevent
      */
     bindGauge(gauge: any, domViewId: string, ga: GaugeSettings, sourceDeviceTags: Tag[], bindMouseEvent: any, bindhtmlevent: any) {
-        if (!this.instanceGauges.has(domViewId)) this.instanceGauges.set(domViewId, new Set());
-        this.instanceGauges.get(domViewId).add(ga.id);
         let sigsId: string[] = this.getBindSignals(ga, sourceDeviceTags);
         if (sigsId) {
             for (let i = 0; i < sigsId.length; i++) {
@@ -311,7 +310,7 @@ export class GaugesManager {
             }
         }
         let mouseEvents: GaugeEvent[] = this.getBindMouseEvent(ga, null);
-        if (mouseEvents && mouseEvents.length > 0) {
+        if (mouseEvents?.length > 0 || HtmlButtonComponent.hasButtonAction(ga)) {
             this.eventGauge[ga.id] = ga;
             if (!this.mapGaugeView[ga.id]) {
                 this.mapGaugeView[ga.id] = {};
@@ -335,8 +334,6 @@ export class GaugesManager {
         }
         this.bindGaugeEventToSignal(ga);
         this.checkElementToInit(ga);
-        this.mapGaugeView[ga.id] = this.mapGaugeView[ga.id] || {};
-        this.mapGaugeView[ga.id][domViewId] = ga;
     }
 
 
@@ -345,24 +342,51 @@ export class GaugesManager {
      * called from fuxa-view, remove bind of dom view gauge
      */
     unbindGauge(domViewId: string) {
-        this.hmiService.removeSignalGaugeFromMap(domViewId);
-        const ids = this.instanceGauges.get(domViewId) || new Set<string>();
-        Object.keys(this.memorySigGauges).forEach(signal => {
-            ids.forEach(id => delete this.memorySigGauges[signal][id]);
-            if (!Object.keys(this.memorySigGauges[signal]).length) delete this.memorySigGauges[signal];
+        // first remove special gauge like chart from memorySigGauges
+        let sigGaugeSettingsIdremoved = this.hmiService.removeSignalGaugeFromMap(domViewId);
+        Object.keys(sigGaugeSettingsIdremoved).forEach(sid => {
+            if (this.memorySigGauges[sid]) {
+                for (let i = 0; i < sigGaugeSettingsIdremoved[sid].length; i++) {
+                    let gsId = sigGaugeSettingsIdremoved[sid][i];
+                    if (this.memorySigGauges[sid][gsId]) {
+                        let g = this.memorySigGauges[sid][gsId];
+                        try {
+                            if (g.myComRef) {
+                                g.myComRef.destroy();
+                            }
+                            delete this.memorySigGauges[sid][gsId];
+                            if (!Object.keys(this.memorySigGauges[sid]).length) delete this.memorySigGauges[sid];
+                            if (this.mapChart[g.id]) {
+                                delete this.mapChart[g.id];
+                            }
+                            if (this.mapGauges[g.id]) {
+                                delete this.mapGauges[g.id];
+                            }
+                            if (this.mapTable[g.id]) {
+                                delete this.mapTable[g.id];
+                            }
+                        } catch (err) {
+                            console.error(err);
+                        }
+                    }
+                }
+            }
         });
-        Object.keys(this.eventGauge).forEach(id => {
-            if (ids.has(this.eventGauge[id]?.id)) delete this.eventGauge[id];
+
+        // remove mapped gauge for events of this view
+        Object.values(this.mapGaugeView).forEach(val => {
+            if (val[domViewId]) {
+                let g = val[domViewId];
+                if (g.myComRef) {
+                    g.myComRef.destroy();
+                }
+                delete val[domViewId];
+                if (!Object.keys(val).length) {
+                    delete this.mapGaugeView[g.id];
+                    delete this.eventGauge[g.id];
+                }
+            }
         });
-        ids.forEach(id => {
-            const gauge = this.mapGauges[id];
-            if (gauge?.myComRef && !gauge.myComRef.hostView?.destroyed) gauge.myComRef.destroy();
-            delete this.mapGauges[id];
-            delete this.mapChart[id];
-            delete this.mapTable[id];
-            delete this.mapGaugeView[id];
-        });
-        this.instanceGauges.delete(domViewId);
     }
 
     /**
@@ -402,12 +426,7 @@ export class GaugesManager {
         }
     }
 
-    getGaugeFromName(gaugeName: string, viewInstanceId?: string) {
-        if (viewInstanceId !== undefined) {
-            const ids = this.instanceGauges.get(viewInstanceId);
-            const id = ids && Array.from(ids).find(key => this.mapGaugeView[key]?.[viewInstanceId]?.name === gaugeName);
-            return id ? this.mapGauges[id] || this.mapGaugeView[id][viewInstanceId] : undefined;
-        }
+    getGaugeFromName(gaugeName: string) {
         let gauge = Object.values(this.mapGauges).find((g: any) => g?.name === gaugeName);
         if (!gauge && this.mapGaugeView) {
           gauge = Object.values(this.mapGaugeView).find((g: any) => g?.name === gaugeName);
@@ -448,7 +467,7 @@ export class GaugesManager {
             for (let i = 0; i < GaugesManager.Gauges.length; i++) {
                 if (gaugeSettings.type.startsWith(GaugesManager.Gauges[i].TypeTag)) {
                     if (gaugeSettings.type.startsWith(HtmlChartComponent.TypeTag)) {
-                        let sigsId = this.hmiService.getChartSignal(gaugeSettings.property.id) || [];
+                        let sigsId = this.hmiService.getChartSignal(gaugeSettings.property.id);
                         if (sourceDeviceTags) {
                             sigsId = sigsId.map(signalId => {
                                 const tag = DevicesUtils.placeholderToTag(signalId, sourceDeviceTags);
@@ -457,7 +476,7 @@ export class GaugesManager {
                         }
                         return sigsId;
                     } else if (gaugeSettings.type.startsWith(HtmlGraphComponent.TypeTag)) {
-                        let sigsId = this.hmiService.getGraphSignal(gaugeSettings.property.id) || [];
+                        let sigsId = this.hmiService.getGraphSignal(gaugeSettings.property.id);
                         if (sourceDeviceTags) {
                             sigsId = sigsId.map(signalId => {
                                 const tag = DevicesUtils.placeholderToTag(signalId, sourceDeviceTags);
@@ -477,8 +496,8 @@ export class GaugesManager {
     }
 
 
-    getBindSignalsValue(ga: GaugeSettings): Variable[] {
-        let signals = this.getBindSignals(ga);
+    getBindSignalsValue(ga: GaugeSettings, sourceDeviceTags?: Tag[]): Variable[] {
+        let signals = this.getBindSignals(ga, sourceDeviceTags);
         let result = [];
         if (signals) {
             signals.forEach(sigId => {
@@ -732,6 +751,10 @@ export class GaugesManager {
                 colors.fill = HtmlSelectComponent.getFillColor(eles[0]);
                 colors.stroke = HtmlSelectComponent.getStrokeColor(eles[0]);
                 return true;
+            } else if (ele.type.startsWith(HtmlImageComponent.TypeTag)) {
+                colors.fill = HtmlImageComponent.getBackgroundElement(eles[0])?.getAttribute('fill') || eles[0].getAttribute('fill');
+                colors.stroke = eles[0].getAttribute('stroke');
+                return true;
             }
         }
         return false;
@@ -977,7 +1000,7 @@ export class GaugesManager {
             if (property.id) {
                 let chart = this.hmiService.getChart(property.id);
                 if (chart) {
-                    const opt = <ChartOptions>{ ...property.options, ...{ title: chart.name, id: `${gauge.id}_plot`, scales: { x: { time: true } } } };
+                    const opt = <ChartOptions>{ ...property.options, ...{ title: chart.name, id: gauge.id + '-plot', scales: { x: { time: true } } } };
                     gauge.setOptions(opt, true);
                     let yaxisNotOne = chart.lines.find(line => line.yaxis > 1);
                     for (let i = 0; i < chart.lines.length; i++) {

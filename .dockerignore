@@ -1,12 +1,7 @@
 .git
-.local
 .angular
-**/.angular
 **/node_modules
 **/dist
 app/electron
-docs/**
-!docs/component-ui/
-!docs/component-ui/contract.ts
-_reports/
+docs
 screenshot

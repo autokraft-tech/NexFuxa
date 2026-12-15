@@ -8,11 +8,6 @@ yarn-debug.log*
 yarn-error.log*
 
 # Runtime data
-/.local/fuxa-dev/
-/appdata/
-/db/
-/logs/
-/images/
 pids
 *.pid
 *.seed
@@ -95,6 +90,11 @@ server/_appdata
 
 server/_widgets
 
-.agents/
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/nexfuxa-component-ui/
 AGENTS.md
 !/AGENTS.md
+/_reports/
+/.local/

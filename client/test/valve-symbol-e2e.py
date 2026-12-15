@@ -39,7 +39,7 @@ def run_browser(url, server):
         page.wait_for_load_state('networkidle')
         host = page.locator('app-home app-fuxa-view').first
         def symbol(variant):
-            return host.locator(f'[id^="symbol_{variant}__"] [data-nexfuxa-symbol-root]')
+            return host.locator(f'[id^="symbol_{variant}"] [data-nexfuxa-symbol-root]')
         # Inspect actual DOM before selecting parts; root is identified by packaged metadata.
         expect(host.locator('metadata[data-nexfuxa-valve-symbol]')).to_have_count(4)
         page.evaluate("document.querySelectorAll('metadata[data-nexfuxa-valve-symbol]').forEach(m=>m.parentElement.setAttribute('data-nexfuxa-symbol-root',''))")
@@ -73,13 +73,13 @@ def run_browser(url, server):
         expect(symbol('detailed').locator('[data-part="fault"]')).to_have_attribute('visibility','visible')
         values('V101', [2], [5])
         expect(symbol('detailed').locator('[data-part="status"]')).to_have_text('EXTENDING')
-        page.wait_for_function("document.querySelector('[id^=symbol_detailed__] [data-part=marker]').getAnimations().length === 1")
+        page.wait_for_function("document.querySelector('[id^=symbol_detailed] [data-part=marker]').getAnimations().length === 1")
         page.emulate_media(reduced_motion='reduce')
-        page.wait_for_function("document.querySelector('[id^=symbol_detailed__] [data-part=marker]').getAnimations().length === 0")
+        page.wait_for_function("document.querySelector('[id^=symbol_detailed] [data-part=marker]').getAnimations().length === 0")
         expect(symbol('detailed').locator('[data-part="status"]')).to_have_text('EXTENDING')
         page.emulate_media(reduced_motion='no-preference')
         values('V101', [2,4])
-        page.wait_for_function("document.querySelector('[id^=symbol_detailed__] [data-part=marker]').getAnimations().length === 0")
+        page.wait_for_function("document.querySelector('[id^=symbol_detailed] [data-part=marker]').getAnimations().length === 0")
         # Identical raw values with changed quality must reach the reducer.
         values('V101', [0]); values('V101', [0], quality='stale')
         expect(symbol('detailed').locator('[data-part="status"]')).to_have_text('STALE')
@@ -93,12 +93,12 @@ def run_browser(url, server):
         symbol('detailed').focus(); page.keyboard.press('Enter')
         dialogs = page.locator('app-fuxa-view-dialog')
         expect(dialogs).to_have_count(1)
-        host.locator('[id^="symbol_detailed__"]').dispatch_event('click')
+        host.locator('[id^="symbol_detailed"]').dispatch_event('click')
         expect(dialogs).to_have_count(2)
         values('V101', [2])
         for i in range(2): expect(dialogs.nth(i).locator('[data-part="status"]')).to_have_text('EXTENDING')
         ids = page.locator('app-fuxa-view [id]').evaluate_all('(nodes)=>nodes.map(n=>n.id)')
-        assert len(ids) == len(set(ids)), 'Duplicate instance IDs'
+        assert len(ids) == len(set(ids)), ('Duplicate instance IDs', sorted({i for i in ids if ids.count(i)>1}))
         modules_before = page.evaluate('Object.keys(window).filter(k=>k.startsWith("wModule_")).length')
         dialogs.first.locator('.dialog-modal-close i').dispatch_event('click')
         expect(dialogs).to_have_count(1)

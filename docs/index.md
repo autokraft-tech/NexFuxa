@@ -1,21 +1,4 @@
-## NexFuxa documentation
-
-Start with the [installation guide](Installing-and-Running.md) and [getting started](Getting-Started.md). NexFuxa customizations use these maintained sources:
-
-| Scope | Authoritative guide |
-| --- | --- |
-| Branches, upstream synchronization, CI, releases and artifact review | [Git workflow](GIT_WORKFLOW.md) |
-| ADS models, Tag naming, Preview/Apply, persistence and Restore suppression | [PLC Device Model / Tag Generator](https://github.com/autokraft-tech/NexFuxa/blob/nexfuxa/tools/plc-device-model/README.md) |
-| Widget Prefix binding | [Widgets](HowTo-Widgets.md#prefix-binding) |
-| Faceplate inheritance and concurrent View isolation | [Reusable Views](HowTo-use-same-view.md#faceplate-prefix-inheritance) |
-| Valve assets, current read-only Symbol runtime and development Docker data | [Valve guide](https://github.com/autokraft-tech/NexFuxa/blob/nexfuxa/custom/widgets/valves/README.md) |
-| Frozen Component UI design requirements and capability boundaries | [Component UI specification index](component-ui/README.md) |
-| Equipment geometry reuse and licensing | [SVG reuse policy](SVG_REUSE_POLICY.md) |
-| Camera and marker-based Views | [AR mode](ar-mode.md) |
-
-The Component UI specifications describe the frozen design baseline; the Valve guide describes the delivered read-only Symbol. Native Faceplate commands/configuration writes and alarm adapters remain future implementation work. Development reports and test output belong in ignored `_reports/`, not this knowledge base.
-
-## FUXA overview
+## Welcome to the FUXA wiki!
 
 FUXA is a powerful **web-based** software to rapidly build and deploy scalable SCADA, HMI, Dashboard or IIoT systems. With FUXA you can create modern process visualizations with individual designs for your machines and real-time data display, as well as control instrument of automated industrial plants.
 
@@ -39,7 +22,7 @@ The FUXA not require any runtime licenses. You can build your HMI projects in an
 The FUXA Platform includes connectors to achieve direct communications to Siemens PLCs and OPC UA data sources:
 - A client for OPC UA connectivity.
 - S7 Protocol to communicate over Ethernet with Siemens CPU 200, 300, 400, 1200, and 1500.
-- Modbus RTU/TCP, BACnet IP, MQTT, Ethernet/IP (Allen Bradley), WebAPI
+- Modbus RTU/TCP, BACnet IP, MQTT, Ethernet/IP (Allen Bradley), WebAPI, ODBC, ADS (Beckhoff), MELSEC (Mitsubishi), Redis, SNMP (v1/v2c/v3 with traps), GPIO (Raspberry), WebCam
 
 ### Cross-Platform Full-Stack
 This system is designed to operate in various operating systems, with easy installation. Backend is develop with NodeJs. The user-interface is a scalable HTML5 web frontend, develop with Web technologies (HTML5, CSS, Javascript, Angular, SVG) and compatible with all recent browsers.

@@ -1,6 +1,6 @@
 /**
  * 'genericethernetip': uses st-ethernet-ip to communicate with generic ethernet-ip devices using
- * explicit and implicit messaging.  Also provides Browse functionality to list found ethernet-ip
+ * explicit and implicit messaging.  Also provides Browse functionality to list found ethernet-ip 
  * devices on the local network.
  */
 
@@ -59,7 +59,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
     var tagMemoryTable = []; //Buffers indexed by tag id, mirrors memory on device
     var logger = _logger;
     var events = _events;               // Events to commit change to runtime
-    var lastStatus = '';                // Last Device status
+    var lastStatus = '';                // Last Device status     
     var working = false;                // Working flag to manage overloading polling and connection
     var conn;// = new STEthernetIp.Controller();  // connection for explicit and symbolic messaging
     //var globalIOScanner;                      // Connection Manager for IO exchange
@@ -76,7 +76,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
     var lastTimestampValue;             // Last Timestamp of asked values
     var connSupportsTagGroup = true;    // first polling with try group read, if fails, will try single read per tag
     /**
-     * initialize the device type
+     * initialize the device type 
      */
     this.init = function (_type) {
         console.error('Not supported!');
@@ -158,7 +158,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
     }
 
     /**
-     * Read values in polling mode
+     * Read values in polling mode 
      * Update the tags values list, save in DAQ if value changed or in interval and emit values to clients
      */
     this.polling = async function () {
@@ -282,7 +282,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
                     valueToSend = 0;
                 }
             }
-
+        
 
             // io tag
             if (tag.enipOptions?.tagType === EnipTagType.assemblyIO) {
@@ -298,11 +298,11 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
 
             // explicit data
             if (tag.enipOptions?.tagType === EnipTagType.explicit) {
-
+                                
                 if (tag.enipOptions.explicitOpt?.class  === undefined ||
                     tag.enipOptions.explicitOpt?.instance === undefined ||
                     tag.enipOptions.explicitOpt?.attribute === undefined) {
-
+                    
                     logger.error(`${device.name} '${tag.name}' Explicit tag definition missing class or instance or attribute`);
                     return false;
 
@@ -331,7 +331,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
                     logger.error(`${device.name} '${tag.name}' error converting send buffer from hex ${error}`);
                     return false;
                 }
-
+                                
                 try {
                     await conn.setAttributeSingle(tag.enipOptions.explicitOpt.class,
                         tag.enipOptions.explicitOpt.instance,
@@ -390,7 +390,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
 
     /**
      * Return the timestamp of last read tag operation on polling
-     * @returns
+     * @returns 
      */
      this.lastReadTimestamp = () => {
         return lastTimestampValue;
@@ -398,7 +398,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
 
     /**
      * Return the Daq settings of Tag
-     * @returns
+     * @returns 
      */
     this.getTagDaqSettings = (tagId) => {
         return device.tags[tagId] ? device.tags[tagId].daq : null;
@@ -406,7 +406,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
 
     /**
      * Set Daq settings of Tag
-     * @returns
+     * @returns 
      */
     this.setTagDaqSettings = (tagId, settings) => {
         if (device.tags[tagId]) {
@@ -458,10 +458,10 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
                     if (_checkWorking(true)) {
                         try {
                             //create new connection to get tag list
-                            const aconn = await _createConnection();
+                            const aconn = await _createConnection();                          
                             try {
                                 const tagList = new STEthernetIp.TagList();
-                                await aconn.getControllerTagList(tagList);
+                                await aconn.getControllerTagList(tagList);                               
                                 resolve(tagList);
                                 _checkWorking(false);
                             } finally {
@@ -472,7 +472,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
                             let errstr = JSON.stringify(err)
                             logger.debug(errstr);
                             if (err && (err.generalStatusCode === 0x08 || err.generalStatusCode === 0x05)) {
-                                errstr = 'Browse for tags not supported by Ethernet/IP device';
+                                errstr = 'Browse for tags not supported by Ethernet/IP device';                                
                             } else {
                                 errstr = `${device.name} Error retrieving symbolic tags for ethernet/ip device.`;
                                 logger.error(errstr);
@@ -567,7 +567,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
                     logger.error(`${device.name} '${theTag.name}' error converting send buffer from hex ${error}`);
                     return false;
                 }
-                }
+                }   
             let tagValue;
             try {
                 tagValue = await conn?.getAttributeSingle(
@@ -606,12 +606,12 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
             }
             try {
                 await conn.readTagGroup(group);
-
+                               
                 group.forEach(tag => {
                     logger.debug(`${device.name} Read symbolic tag ${tag.name} in group value ${tag.value}`);
                     items[tag.FuxaId] = tag.value;
                 });
-
+                
             } catch(error) {
                 logger.error(`${device.name} symbolic tag group read failed for ` +
                     `${symbolicTags.map(tag => tag.name).join(', ')}: ${error.message || JSON.stringify(error)}`);
@@ -633,19 +633,19 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
                 items[tag.id] = aTag.value === null ? '' : aTag.value;
             }
         }
-        return items;
+        return items;        
     }
 
     /**
      * Update the Tags values read
-     * @param {*} vars
+     * @param {*} vars 
      */
     var _updateVarsValue = async (vars) => {
         const timestamp = new Date().getTime();
         var changed = {};
         for (const id in vars) {
             if (!utils.isNullOrUndefined(vars[id])) {
-
+                
                 var valueChanged = itemsMap[id].value !== vars[id];
                 itemsMap[id].rawValue = vars[id];
                 itemsMap[id].value = await deviceUtils.tagValueCompose(vars[id], varsValue[id] ? varsValue[id].value : null, itemsMap[id], runtime);
@@ -655,7 +655,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
                 }
                 varsValue[id].changed = false;
             }
-        }
+        }        
         return changed;
     }
 
@@ -778,7 +778,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
     var _mapIOTags = function () {
         for (const ioconn of ioconnections) {
             const tags = Object.values(device.tags);
-            const connTags = tags?.filter(tag => (tag.enipOptions?.tagType === EnipTagType.assemblyIO &&
+            const connTags = tags?.filter(tag => (tag.enipOptions?.tagType === EnipTagType.assemblyIO && 
                 tag.enipOptions?.ioOpt?.ioModuleId === ioconn.id));
             for (const tag of connTags) {
                 //register the tag "map" with the ethernetip io connection
@@ -789,7 +789,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
                     } else if (tag.enipOptions.ioOpt.ioType === EnipIODataType.integer16) {
                         ioconn.addOutputInt(tag.enipOptions.ioOpt.ioByteOffset, tag.id);
                     }
-                } else {
+                } else {                    
                     // will be read from input io table
                     if (tag.enipOptions.ioOpt.ioType === EnipIODataType.bit) {
                         ioconn.addInputBit(tag.enipOptions.ioOpt.ioByteOffset, tag.enipOptions.ioOpt.ioBitOffset, tag.id);
@@ -800,7 +800,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
             }
         }
     }
-    var _makeIOConnection = async function (addr, ioport) {
+    var _makeIOConnection = async function (addr, ioport) {        
         ioconnections = [];
         numberOfIOScannersWaitingToConnect = 0;
         connectionAttempts = 5;
@@ -856,8 +856,8 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
                     //can be removed
                     ioconn.tcpController.on('error', (error)=> {
                         logger.debug(`${device.name} IOController enip socket error ${error}`);
-                        //ioconn.tcpController.established_conn = false;
-                    });
+                        //ioconn.tcpController.established_conn = false;            
+                    });                    
                     ioconn.tcpController.on('end', (msg) => {
                         logger.debug(`${device.name} IOController enip socket end ${msg}`);
                         //ioconn.tcpController.established_conn = false;
@@ -873,7 +873,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
                     if (typeof ioconn.connect === 'function') {
                         await ioconn.connect();
                     }
-                    ioconnections.push(ioconn);
+                    ioconnections.push(ioconn);                                       
                 }
                 _mapIOTags();
                 connectionAttempts = Math.trunc(totalTimeout/500);
@@ -897,7 +897,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
         // track various socket events for debugging purposes
         aconn.on('error', (error)=> {
             logger.debug(`${device.name} Controller enip socket error ${error}`);
-            //aconn.established_conn = false;
+            //aconn.established_conn = false;            
         });
         aconn.on('end', (msg) => {
             logger.debug(`${device.name} Controller enip socket end ${msg}`);
@@ -917,7 +917,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
             path.writeUInt8(device.property.slot, 1);
             await aconn.connect(addr, path, false);
         } else {
-            await aconn.connect(addr, Buffer.from([]), false);
+            await aconn.connect(addr, Buffer.from([]), false);            
         }
         return aconn;
     }
@@ -927,8 +927,8 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
      * port 2222 (default) to recieve IO data.  For each IO connection/table a separate
      * TCP connection is made by the ethernet/IP client to setup/manage the IO data that
      * is exchanged.
-     *
-     * If explicit messages (getAttributeSingle/sendAttributeSingle) or proprietary
+     * 
+     * If explicit messages (getAttributeSingle/sendAttributeSingle) or proprietary 
      * Rockwell symbolic messages are exchanged, an additional TCP connection is made.
      */
     var _connect = async function () {
@@ -952,7 +952,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
         //     path.writeUInt8(device.property.slot, 1);
         //     await conn.connect(addr, path, false);
         // } else {
-        //     await conn.connect(addr, Buffer.from([]), false);
+        //     await conn.connect(addr, Buffer.from([]), false);            
         // }
         logger.debug(`${device.name} ethernet/ip explicit/symbolic conn is now connected!!!!`);
         await _makeIOConnection(addr, device.property.ioport).catch(error => {
@@ -963,16 +963,16 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
 
     /**
      * Emit the PLC connection status
-     * @param {*} status
+     * @param {*} status 
      */
     var _emitStatus = function (status) {
         lastStatus = status;
         events.emit('device-status:changed', { id: device.id, status: status });
     }
-
+    
     /**
      * Emit the webapi Tags values array { id: <name>, value: <value>, type: <type> }
-     * @param {*} values
+     * @param {*} values 
      */
     var _emitValues = function (values) {
         events.emit('device-value:changed', { id: device.id, values: values });
@@ -980,7 +980,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
 
     /**
      * Used to manage the async connection and polling automation (that not overloading)
-     * @param {*} check
+     * @param {*} check 
      */
     var _checkWorking = function (check, isPolling=false) {
         if (check && working) {
@@ -992,7 +992,7 @@ function GenericEthernetIPclient(_data, _logger, _events, _runtime) {
             // this causes too many problems with the connections maintained by the ethernetip api
             // as the sockets that it may be waiting on, will be closed here
             // better to let them timeout and reconnect in the connect method
-            //     await _disconnectAll();
+            //     await _disconnectAll(); 
             // } else {
             //     return false;
             // }

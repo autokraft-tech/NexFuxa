@@ -3,11 +3,13 @@
  */
 
 'use strict';
+const { canRestore } = require('../../nexfuxa/adapter');
 var S7client = require('./s7');
 var OpcUAclient = require('./opcua');
 var MODBUSclient = require('./modbus');
 var BACNETclient = require('./bacnet');
 var HTTPclient = require('./httprequest');
+var IoTHTTPclient = require('./iothttp');
 var MQTTclient = require('./mqtt');
 var EthernetIPclient = require('./ethernetip');
 var GenericEthernetIPclient = require('./genericethernetip');
@@ -20,6 +22,7 @@ var GpioClient = require('./gpio');
 var WebCamClient = require('./webcam');
 var MELSECclient = require('./melsec');
 var REDISclient = require('./redis');
+var SNMPclient = require('./snmp');
 
 const path = require('path');
 const utils = require('../utils');
@@ -29,6 +32,15 @@ var DEVICE_CHECK_STATUS_INTERVAL = 5000;
 var SERVER_POLLING_INTERVAL = 1000;             // with DAQ enabled, will be saved only changed values in this interval
 var DEVICE_POLLING_INTERVAL = 3000;             // with DAQ enabled, will be saved only changed values in this interval
 var DISABLE_POLLING_INTERVAL = -1;              // disable polling
+var RECONNECT_BACKOFF_BASE = 5000;              // 5s - first reconnect delay after a failure
+var RECONNECT_BACKOFF_MAX = 30000;              // 30s - upper bound of the exponential backoff
+var STUCK_READ_CONSECUTIVE_LIMIT = 3;           // consecutive OFF checks before forcing a reconnect
+var CIRCUIT_FAILURE_THRESHOLD = 3;              // failure episodes before the circuit opens (quarantine)
+var CIRCUIT_QUARANTINE_BASE = 60000;            // 60s - first quarantine of the circuit breaker
+var CIRCUIT_QUARANTINE_MAX = 300000;            // 5min - upper bound of the quarantine
+// Drivers that already manage their own reconnection: the stale-read guard must not
+// fight them with an extra disconnect/reconnect cycle.
+var STALE_READ_SELF_MANAGED = ['OPCUA', 'MQTTclient'];
 
 var fncGetDeviceProperty;
 
@@ -41,141 +53,132 @@ function Device(data, runtime) {
     var currentCmd = null;                                  // Current Command (StateMachine)
     var deviceCheckStatus = null;                           // TimerInterval to check Device status (connection)
     var devicePolling = null;                               // TimerInterval to polling read device value
-    var replaceComm = false;                               // Retire a driver with an abandoned connect
-    var stopping = null;
-    var saveDaqValue = null;
-    var getProperty = null;
     var deviceConnecting = false;                           // Prevent overlapping connection attempts
     var connectGeneration = 0;                               // Invalidate in-flight connect after stop
+    var connectInFlight = false;                             // A comm.connect() promise is still pending
+    var inFlightGeneration = 0;                              // Generation that owns connectInFlight
+    var lastGoodRead = 0;                                    // Timestamp of the last read that advanced
     var connectionStatus = ConnectionStatusEnum.OFF;        // Connection status depending of read tag value response
     var pollingInterval = DEVICE_POLLING_INTERVAL;
     var sharedDevices = data.sharedDevices;
     var tryToConnect = 0;
-    var suppressRestore = false;                            // Runtime session only; never persisted in device data
-    var restoreSession = 0;                                 // Invalidates pending restore work when stopped/restarted
+    var reconnectBackoff = 0;                               // Current backoff (ms) after a connection failure
+    var nextReconnectTime = 0;                              // Earliest time the next connection attempt is allowed
+    var consecutiveOffChecks = 0;                           // Consecutive checks with stale reads
+    var failureEpisodes = 0;                                // Circuit breaker: failure episodes
+    var quarantineUntil = 0;                                // Circuit breaker: no connection attempts until
+    var quarantineBackoff = 0;                              // Circuit breaker: current quarantine (ms)
+    var staleReadWatchdog = !!(runtime.settings && runtime.settings.deviceStaleReadWatchdog); // Opt-in stale-read guard
     var comm;                                               // Interface to OPCUA/S7/.. Device
                                                             // required: connect, disconnect, isConnected, polling, init, load, getValue,
                                                             // getValues, getStatus, setValue, bindAddDaq, getTagProperty,
     fncGetDeviceProperty = runtime.project.getDeviceProperty;
 
-    const createComm = () => {
-        let driver;
-        const driverEvents = Object.create(events);
-        driverEvents.emit = (...args) => driver === comm && currentCmd !== DeviceCmdEnum.STOP ? events.emit(...args) : false;
-        if (data.type === DeviceEnum.S7) {
-            if (!S7client) {
-                return null;
-            }
-            driver = S7client.create(data, logger, driverEvents, manager, runtime);
-        } else if (data.type === DeviceEnum.OPCUA) {
-            if (!OpcUAclient) {
-                return null;
-            }
-            driver = OpcUAclient.create(data, logger, driverEvents, manager, runtime);
-        } else if (data.type === DeviceEnum.ModbusRTU || data.type === DeviceEnum.ModbusTCP) {
-            if (!MODBUSclient) {
-                return null;
-            }
-            driver = MODBUSclient.create(data, logger, driverEvents, manager, runtime);
-        } else if (data.type === DeviceEnum.BACnet) {
-            if (!BACNETclient) {
-                return null;
-            }
-            driver = BACNETclient.create(data, logger, driverEvents, manager, runtime);
-        } else if (data.type === DeviceEnum.WebAPI) {
-            if (!HTTPclient) {
-                return null;
-            }
-            driver = HTTPclient.create(data, logger, driverEvents, runtime);
-        } else if (data.type === DeviceEnum.MQTTclient) {
-            if (!MQTTclient) {
-                return null;
-            }
-            data.certificatesDir = path.resolve(runtime.settings.appDir, '_certificates');
-            driver = MQTTclient.create(data, logger, driverEvents, runtime);
-        } else if (data.type === DeviceEnum.EthernetIP) {
-            if (!EthernetIPclient) {
-                return null;
-            }
-            driver = EthernetIPclient.create(data, logger, driverEvents, manager, runtime);
-        } else if (data.type === DeviceEnum.GenericEthernetIP) {
-            if (!GenericEthernetIPclient) {
-                return null;
-            }
-            driver = GenericEthernetIPclient.create(data, logger, driverEvents, manager, runtime);
-        } else if (data.type === DeviceEnum.OmronEthernetIP) {
-            if (!OmronEthernetIPclient) {
-                return null;
-            }
-            driver = OmronEthernetIPclient.create(data, logger, driverEvents, manager, runtime);
-        } else if (data.type === DeviceEnum.FuxaServer) {
-            if (!FuxaServer) {
-                return null;
-            }
-            driver = FuxaServer.create(data, logger, driverEvents, manager);
-        } else if (data.type === DeviceEnum.ODBC) {
-            if (!ODBCclient) {
-                return null;
-            }
-            driver = ODBCclient.create(data, logger, driverEvents, manager);
-        } else if (data.type === DeviceEnum.ADSclient) {
-            if (!ADSclient) {
-                return null;
-            }
-            driver = ADSclient.create(data, logger, driverEvents, manager, runtime);
-        } else if (data.type === DeviceEnum.GPIO) {
-            if (!GpioClient) {
-                return null;
-            }
-            driver = GpioClient.create(data, logger, driverEvents, manager, runtime);
-        } else if (data.type === DeviceEnum.WebCam) {
-            if (!WebCamClient) {
-                return null;
-            }
-            driver = WebCamClient.create(data, logger, driverEvents, manager, runtime);
-        } else if (data.type === DeviceEnum.MELSEC) {
-            if (!MELSECclient) {
-                return null;
-            }
-            driver = MELSECclient.create(data, logger, driverEvents, manager, runtime);
-        } else if (data.type === DeviceEnum.REDIS) {
-            if (!REDISclient) {
-                return null;
-            }
-            driver = REDISclient.create(data, logger, driverEvents, manager, runtime);
+    if (data.type === DeviceEnum.S7) {
+        if (!S7client) {
+            return null;
         }
-        // else if (data.type === DeviceEnum.Template) {
-        //     if (!TEMPLATEclient) {
-        //         return null;
-        //     }
-        //     driver = TEMPLATEclient.create(data, logger, driverEvents, manager);
-        // }
-        return driver;
-    };
-    comm = createComm();
+        comm = S7client.create(data, logger, events, manager, runtime);
+    } else if (data.type === DeviceEnum.OPCUA) {
+        if (!OpcUAclient) {
+            return null;
+        }
+        comm = OpcUAclient.create(data, logger, events, manager, runtime);
+    } else if (data.type === DeviceEnum.ModbusRTU || data.type === DeviceEnum.ModbusTCP) {
+        if (!MODBUSclient) {
+            return null;
+        }
+        comm = MODBUSclient.create(data, logger, events, manager, runtime);
+    } else if (data.type === DeviceEnum.BACnet) {
+        if (!BACNETclient) {
+            return null;
+        }
+        comm = BACNETclient.create(data, logger, events, manager, runtime);
+    } else if (data.type === DeviceEnum.WebAPI) {
+        if (!HTTPclient) {
+            return null;
+        }
+        comm = HTTPclient.create(data, logger, events, runtime);
+    } else if (data.type === DeviceEnum.IoTHTTP) {
+        if (!IoTHTTPclient) {
+            return null;
+        }
+        comm = IoTHTTPclient.create(data, logger, events, runtime);
+    } else if (data.type === DeviceEnum.MQTTclient) {
+        if (!MQTTclient) {
+            return null;
+        }
+        data.certificatesDir = path.resolve(runtime.settings.appDir, '_certificates');
+        comm = MQTTclient.create(data, logger, events, runtime);
+    } else if (data.type === DeviceEnum.EthernetIP) {
+        if (!EthernetIPclient) {
+            return null;
+        }
+        comm = EthernetIPclient.create(data, logger, events, manager, runtime);
+    } else if (data.type === DeviceEnum.GenericEthernetIP) {
+        if (!GenericEthernetIPclient) {
+            return null;
+        }
+        comm = GenericEthernetIPclient.create(data, logger, events, manager, runtime);
+    } else if (data.type === DeviceEnum.OmronEthernetIP) {
+        if (!OmronEthernetIPclient) {
+            return null;
+        }
+        comm = OmronEthernetIPclient.create(data, logger, events, manager, runtime);
+    } else if (data.type === DeviceEnum.FuxaServer) {
+        if (!FuxaServer) {
+            return null;
+        }
+        comm = FuxaServer.create(data, logger, events, manager);
+    } else if (data.type === DeviceEnum.ODBC) {
+        if (!ODBCclient) {
+            return null;
+        }
+        comm = ODBCclient.create(data, logger, events, manager);
+    } else if (data.type === DeviceEnum.ADSclient) {
+        if (!ADSclient) {
+            return null;
+        }
+        comm = ADSclient.create(data, logger, events, manager, runtime);
+    } else if (data.type === DeviceEnum.GPIO) {
+        if (!GpioClient) {
+            return null;
+        }
+        comm = GpioClient.create(data, logger, events, manager, runtime);
+    } else if (data.type === DeviceEnum.WebCam) {
+        if (!WebCamClient) {
+            return null;
+        }
+        comm = WebCamClient.create(data, logger, events, manager, runtime);
+    } else if (data.type === DeviceEnum.MELSEC) {
+        if (!MELSECclient) {
+            return null;
+        }
+        comm = MELSECclient.create(data, logger, events, manager, runtime);
+    } else if (data.type === DeviceEnum.REDIS) {
+        if (!REDISclient) {
+            return null;
+        }
+        comm = REDISclient.create(data, logger, events, manager, runtime);
+    } else if (data.type === DeviceEnum.SNMP) {
+        if (!SNMPclient) {
+            return null;
+        }
+        comm = SNMPclient.create(data, logger, events, manager, runtime);
+    }
+    // else if (data.type === DeviceEnum.Template) {
+    //     if (!TEMPLATEclient) {
+    //         return null;
+    //     }
+    //     comm = TEMPLATEclient.create(data, logger, events, manager);
+    // }
     if (!comm) {
         return null;
     }
     /**
      * Start StateMachine, init and start TimerInterval to check Device status
      */
-    this.start = function (options) {
-        if (stopping) {
-            const session = restoreSession;
-            return stopping.then(() => {
-                if (session === restoreSession) return this.start(options);
-            });
-        }
-        if (currentCmd === DeviceCmdEnum.START) return;
-        if (replaceComm) {
-            comm = createComm();
-            replaceComm = false;
-            this.load(data);
-            if (saveDaqValue) this.bindSaveDaqValue(saveDaqValue);
-            if (getProperty) this.bindGetProperty(getProperty);
-        }
-        suppressRestore = options?.suppressRestore === true;
-        restoreSession++;
+    this.start = function () {
         currentCmd = DeviceCmdEnum.START;
         if (status === DeviceStatusEnum.INIT) {
             logger.info(`'${property.name}' start`);
@@ -191,66 +194,109 @@ function Device(data, runtime) {
      * Stop StateMachine, Close Device connection, break all TimerInterval (Device status/polling)
      */
     this.stop = function () {
-        restoreSession++;
-        const wasRunning = currentCmd === DeviceCmdEnum.START;
-        currentCmd = DeviceCmdEnum.STOP;
-        connectGeneration++;
-        replaceComm = replaceComm || deviceConnecting;
-        deviceConnecting = false;
-        logger.info(`'${property.name}' stop`);
-        if (devicePolling) {
-            clearInterval(devicePolling);
-            devicePolling = null;
-        }
-        if (deviceCheckStatus) {
-            clearInterval(deviceCheckStatus);
-            deviceCheckStatus = null;
-        }
-        connectionStatus = ConnectionStatusEnum.OFF;
-        if (wasRunning) events.emit('device-status:changed', { id: property.id, status: 'connect-off' });
-        status = DeviceStatusEnum.INIT;
-        if (!stopping) {
-            const disconnect = comm.disconnect();
-            let timeout;
-            // A retired connection must not block a replacement session indefinitely.
-            const stopped = replaceComm ? Promise.race([disconnect, new Promise(resolve => {
-                timeout = setTimeout(resolve, deviceCloseTimeout);
-            })]) : disconnect;
-            stopping = stopped.finally(() => {
-                clearTimeout(timeout);
-                stopping = null;
-            });
-        }
-        return stopping;
+        return new Promise(function (resolve, reject) {
+            currentCmd = DeviceCmdEnum.STOP;
+            connectGeneration++;
+            logger.info(`'${property.name}' stop`);
+            if (devicePolling) {
+                clearInterval(devicePolling);
+                devicePolling = null;
+            }
+            if (deviceCheckStatus) {
+                clearInterval(deviceCheckStatus);
+                deviceCheckStatus = null;
+            }
+            connectionStatus = ConnectionStatusEnum.OFF;
+            deviceConnecting = false;
+            lastGoodRead = 0;
+            reconnectBackoff = 0;
+            nextReconnectTime = 0;
+            consecutiveOffChecks = 0;
+            failureEpisodes = 0;
+            quarantineUntil = 0;
+            quarantineBackoff = 0;
+            comm.disconnect().then(function () {
+                status = DeviceStatusEnum.INIT;
+                resolve();
+            }).catch(function (err) {
+                reject(err);
+            });;
+        });
     }
+
+    /**
+     * Circuit breaker: after N failure episodes the device is "opened" (quarantine,
+     * growing from 60s up to 5min) and no connection attempt is made while it lasts.
+     * This isolates an unstable PLC without hammering the driver on every check.
+     */
+    var circuitRecordFailure = function () {
+        failureEpisodes++;
+        if (failureEpisodes >= CIRCUIT_FAILURE_THRESHOLD) {
+            quarantineBackoff = quarantineBackoff === 0 ? CIRCUIT_QUARANTINE_BASE : Math.min(quarantineBackoff * 2, CIRCUIT_QUARANTINE_MAX);
+            quarantineUntil = Date.now() + quarantineBackoff;
+            logger.warn(`'${property.name}' circuit open (quarantine ${Math.round(quarantineBackoff / 1000)}s) after ${failureEpisodes} failures.`);
+        }
+    };
+    var circuitRecordSuccess = function () {
+        failureEpisodes = 0;
+        quarantineBackoff = 0;
+        quarantineUntil = 0;
+    };
 
     /**
      * Check the Device connection, Reconnect
      */
     this.checkStatus = function () {
-        if (status === DeviceStatusEnum.INIT && currentCmd === DeviceCmdEnum.START && !deviceConnecting) {
-            const self = this;
-            const session = restoreSession;
-            const attempt = connectGeneration + 1;
-            deviceConnecting = true;
-            this.connect().then(connected => {
-                if (!connected) return;
-                if (session !== restoreSession || currentCmd !== DeviceCmdEnum.START) return;
-                tryToConnect = 0;
-                status = DeviceStatusEnum.IDLE;
-                self.restoreValues();
-            }).catch(function (err) {
-                if (session !== restoreSession || currentCmd !== DeviceCmdEnum.START) {
-                    return;
-                }
-                logger.error(`'${property.name}' connect error! ${err} (${tryToConnect})`);
-                if (tryToConnect++ > 3) {
+        const self = this;
+        if (status === DeviceStatusEnum.INIT && currentCmd === DeviceCmdEnum.START) {
+            const nowMs = Date.now();
+            // Exponential backoff + circuit breaker: only attempt a connection after the
+            // scheduled delay, never overlapping a connection in progress, and never
+            // while the circuit is open (quarantine).
+            if (!connectInFlight && !deviceConnecting && nowMs >= nextReconnectTime && nowMs >= quarantineUntil) {
+                deviceConnecting = true;
+                connectInFlight = true;
+                // connect() bumps connectGeneration synchronously, so after the call the
+                // generation identifies this attempt; stop() invalidates it.
+                const connecting = this.connect();
+                const attempt = connectGeneration;
+                inFlightGeneration = attempt;
+                connecting.then(function () {
+                    if (attempt !== connectGeneration || currentCmd !== DeviceCmdEnum.START) {
+                        return;
+                    }
                     tryToConnect = 0;
-                    self.disconnect().then(() => {});
-                }
-            }).finally(() => {
-                if (attempt === connectGeneration) deviceConnecting = false;
-            });
+                    // The backoff and the circuit breaker are NOT reset here: a PLC that
+                    // accepts the connection but never answers a read would reconnect
+                    // forever. They are reset below, only when a read actually advances.
+                    status = DeviceStatusEnum.IDLE;
+                    self.restoreValues();
+                }).catch(function (err) {
+                    if (attempt !== connectGeneration || currentCmd !== DeviceCmdEnum.START) {
+                        return;
+                    }
+                    logger.error(`'${property.name}' connect error! ${err} (${tryToConnect})`);
+                    if (tryToConnect++ > 3) {
+                        tryToConnect = 0;
+                        self.disconnect().catch(function (e) {
+                            logger.warn(`'${property.name}' disconnect after repeated connect errors failed: ${e}`);
+                        });
+                    }
+                    // Exponential backoff: 5s -> 10s -> 20s -> 30s (cap), measured from the start
+                    // of the attempt (counting from the failure would add one 5s check each time)
+                    reconnectBackoff = reconnectBackoff === 0 ? RECONNECT_BACKOFF_BASE : Math.min(reconnectBackoff * 2, RECONNECT_BACKOFF_MAX);
+                    nextReconnectTime = nowMs + reconnectBackoff;
+                }).finally(() => {
+                    // Only the attempt that still owns the slot may release it: stop() keeps
+                    // connectInFlight set so a late settle cannot hide a new attempt, and a
+                    // stale attempt cannot clear the flags of the one that replaced it.
+                    if (inFlightGeneration === attempt) {
+                        connectInFlight = false;
+                        inFlightGeneration = 0;
+                        deviceConnecting = false;
+                    }
+                });
+            }
         } else if (status === DeviceStatusEnum.IDLE && !comm.isConnected()) {
             status = DeviceStatusEnum.INIT;
             if (devicePolling) {
@@ -261,6 +307,15 @@ function Device(data, runtime) {
         // check connection status
         const now = Date.now();
         var lastRead = comm.lastReadTimestamp() || 0;
+        // Only a read that advanced proves the link is healthy: reset the reconnect
+        // backoff and close the circuit here, never after a bare successful connect().
+        if (lastRead > 0 && lastRead > lastGoodRead) {
+            lastGoodRead = lastRead;
+            reconnectBackoff = 0;
+            nextReconnectTime = 0;
+            consecutiveOffChecks = 0;
+            circuitRecordSuccess();
+        }
         if (lastRead < now - pollingInterval * 5) {
             connectionStatus = ConnectionStatusEnum.OFF;
         } else if (lastRead < now - pollingInterval * 2) {
@@ -268,6 +323,38 @@ function Device(data, runtime) {
         } else {
             connectionStatus = ConnectionStatusEnum.ON;
         }
+        // Stale read guard: a device reported as connected that stops answering
+        // (continuous read timeouts) is forced to reconnect with backoff instead of
+        // keeping a timeout loop that stresses native drivers (e.g. node-snap7).
+        // Only with polling active (a device polled on demand, e.g. WebCam, rewrites
+        // lastRead itself and would be disconnected forever) and never for the
+        // internal server or for drivers that manage their own reconnection.
+        if (staleReadWatchdog && data.type !== DeviceEnum.FuxaServer && devicePolling && lastRead > 0
+            && STALE_READ_SELF_MANAGED.indexOf(data.type) < 0) {
+            if (connectionStatus === ConnectionStatusEnum.OFF) {
+                consecutiveOffChecks++;
+                if (status === DeviceStatusEnum.IDLE && consecutiveOffChecks >= STUCK_READ_CONSECUTIVE_LIMIT) {
+                    consecutiveOffChecks = 0;
+                    logger.warn(`'${property.name}' reads are stale; forcing a reconnect with backoff.`);
+                    circuitRecordFailure();
+                    if (devicePolling) {
+                        clearInterval(devicePolling);
+                        devicePolling = null;
+                    }
+                    status = DeviceStatusEnum.INIT;
+                    self.disconnect().catch(function (e) {
+                        logger.warn(`'${property.name}' disconnect after stale reads failed: ${e}`);
+                    });
+                    reconnectBackoff = reconnectBackoff === 0 ? RECONNECT_BACKOFF_BASE : Math.min(reconnectBackoff * 2, RECONNECT_BACKOFF_MAX);
+                    nextReconnectTime = Date.now() + reconnectBackoff;
+                }
+            } else {
+                consecutiveOffChecks = 0;
+            }
+        } else {
+            consecutiveOffChecks = 0;
+        }
+
         if (this.updateConnectionStatus) {
             this.updateConnectionStatus(property.id, connectionStatus);
         }
@@ -288,16 +375,15 @@ function Device(data, runtime) {
     this.connect = function () {
         var self = this;
         const attempt = ++connectGeneration;
-        const connection = comm;
         if (data.type === DeviceEnum.ModbusRTU) {
-            connection.init(MODBUSclient.ModbusTypes.RTU);
+            comm.init(MODBUSclient.ModbusTypes.RTU);
         } else if (data.type === DeviceEnum.ModbusTCP) {
-            connection.init(MODBUSclient.ModbusTypes.TCP);
+            comm.init(MODBUSclient.ModbusTypes.TCP);
         }
-        return connection.connect().then(async function () {
+        return comm.connect().then(async function () {
             if (attempt !== connectGeneration || currentCmd !== DeviceCmdEnum.START) {
-                await connection.disconnect();
-                return false;
+                await comm.disconnect();
+                return;
             }
             if (devicePolling) {
                 clearInterval(devicePolling);
@@ -308,7 +394,6 @@ function Device(data, runtime) {
                     self.polling();
                 }, pollingInterval);
             }
-            return true;
         });
     }
 
@@ -322,8 +407,7 @@ function Device(data, runtime) {
     /**
      * Call Device to load Tags propperty in local for polling read values
      */
-    this.load = function (next) {
-        data = next;
+    this.load = function (data) {
         pollingInterval = data.polling || ((data.type === DeviceEnum.FuxaServer) ? SERVER_POLLING_INTERVAL : DEVICE_POLLING_INTERVAL);
         data.polling = pollingInterval;
         return comm.load(data);
@@ -354,8 +438,12 @@ function Device(data, runtime) {
      * Call Device to set Tag value
      */
     this.setValue = async function (id, value, fnc) {
-        var fncvalue = this.getValueInFunction(this.getValue(id), value, fnc);
-        return await comm.setValue(id, value);
+        const currentTag = this.getValue(id);
+        const currentValue = currentTag && typeof currentTag === 'object'
+            ? currentTag.value
+            : currentTag;
+        const fncvalue = this.getValueInFunction(currentValue, value, fnc);
+        return await comm.setValue(id, fncvalue);
     }
 
     /**
@@ -389,6 +477,12 @@ function Device(data, runtime) {
                 });
             } else if (data.type === DeviceEnum.REDIS) {
                 comm.browse(path, callback).then(function (result) {
+                    resolve(result);
+                }).catch(function (err) {
+                    reject(err);
+                });
+            } else if (data.type === DeviceEnum.SNMP) {
+                comm.browse(path).then(function (result) {
                     resolve(result);
                 }).catch(function (err) {
                     reject(err);
@@ -446,7 +540,6 @@ function Device(data, runtime) {
      * Call Device to bind the DAQ store function
      */
     this.bindSaveDaqValue = function (fnc) {
-        saveDaqValue = fnc;
         comm.bindAddDaq(fnc);
         //return comm.addDaq = fnc;
     }
@@ -467,8 +560,8 @@ function Device(data, runtime) {
      * Bind function to ask project stored property (security)
      */
     this.bindGetProperty = function (fnc) {
-        getProperty = fnc;
-        if (data.type === DeviceEnum.OPCUA || data.type === DeviceEnum.MQTTclient || data.type === DeviceEnum.ODBC) {
+        if (data.type === DeviceEnum.OPCUA || data.type === DeviceEnum.MQTTclient || data.type === DeviceEnum.ODBC || data.type === DeviceEnum.SNMP ||
+            data.type === DeviceEnum.IoTHTTP) {
             comm.bindGetProperty(fnc);
         }
     }
@@ -513,16 +606,13 @@ function Device(data, runtime) {
     }
 
     this.restoreValues = () => {
-        if (suppressRestore) return;
-        const session = restoreSession;
         try {
             if (this.getDaqValueToRestore) {
                 var self = this;
                 this.getDaqValueToRestore(property.id).then(async (toRestore) => {
                     var restored = 0;
                     for (let element of toRestore) {
-                        if (suppressRestore || session !== restoreSession || currentCmd !== DeviceCmdEnum.START) return;
-                        if (element.id && !utils.isNullOrUndefined(element.value)) {
+                        if (element.id && !utils.isNullOrUndefined(element.value) && canRestore(runtime, property, element.id)) {
                             const result = await self.setValue(element.id, element.value);
                             if (result) {
                                 restored++;
@@ -621,6 +711,8 @@ function loadPlugin(type, module) {
         BACNETclient = require(module);
     } else if (type === DeviceEnum.WebAPI) {
         HTTPclient = require(module);
+    } else if (type === DeviceEnum.IoTHTTP) {
+        IoTHTTPclient = require(module);
     } else if (type === DeviceEnum.MQTTclient) {
         MQTTclient = require(module);
     } else if (type === DeviceEnum.EthernetIP) {
@@ -641,6 +733,8 @@ function loadPlugin(type, module) {
         MELSECclient = require(module);
     } else if (type === DeviceEnum.REDIS) {
         REDISclient = require(module);
+    } else if (type === DeviceEnum.SNMP) {
+        SNMPclient = require(module);
     }
 }
 
@@ -681,6 +775,7 @@ var DeviceEnum = {
     ModbusTCP: 'ModbusTCP',
     BACnet: 'BACnet',
     WebAPI: 'WebAPI',
+    IoTHTTP: 'IoTHTTP',
     MQTTclient: 'MQTTclient',
     EthernetIP: 'EthernetIP',
     GenericEthernetIP: 'GenericEthernetIP',
@@ -693,6 +788,7 @@ var DeviceEnum = {
     WebCam: 'WebCam',
     MELSEC: 'MELSEC',
     REDIS: 'REDIS',
+    SNMP: 'SNMP',
     // Template: 'template'
 }
 

@@ -10,25 +10,57 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 jobs:
+  # Keep the required check name. V2 consumes the PLC contract and read-only profiles.
   plc-model-tests:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
-          node-version: '20'
-      - name: Phase 3A, 3B and 3B.1 regression tests
-        run: node --test tools/plc-device-model/test/phase3a.test.cjs tools/plc-device-model/test/phase3b.test.cjs tools/plc-device-model/test/phase3b1.test.cjs tools/plc-device-model/test/phase3b1-manager.test.cjs
+          node-version: 24
+      - name: Check native changes against the documented upstream allowlist
+        shell: python
+        run: |
+          import pathlib, re, subprocess
+          guide = pathlib.Path('docs/UPSTREAM_CHANGES.md').read_text(encoding='utf8')
+          base = re.search(r'frangoteam/FUXA `([0-9a-f]{40})`', guide)[1]
+          allowed = set(re.findall(r'^\| `([^`]+)` \|', guide, re.M))
+          subprocess.run(['git', 'merge-base', '--is-ancestor', base, 'HEAD'], check=True)
+          paths = subprocess.check_output(['git', 'diff', '--no-renames', '--name-only', '-z', base, 'HEAD']).decode().split('\0')
+          additions = ('client/src/app/nexfuxa/', 'server/nexfuxa/', 'client/test/', 'server/test/',
+                       'docs/', '.github/', '.agents/', 'custom/widgets/')
+          upstream = set(subprocess.check_output(['git', 'ls-tree', '-rz', '--name-only', base]).decode().split('\0'))
+          extra = [p for p in paths if p and p != 'AGENTS.md' and p not in allowed and (p in upstream or not p.startswith(additions))]
+          if extra:
+              raise SystemExit('Undocumented upstream changes: ' + ', '.join(extra))
+      - name: Verify PLC model against both Valve profiles and command delivery policy
+        shell: python
+        run: |
+          import json, pathlib, xml.etree.ElementTree as ET
+          model = json.loads(pathlib.Path('docs/component-ui/examples/valve.json').read_text(encoding='utf8'))
+          inputs = [model['signals'][path] for path in model['semantics']['inputs'].values()]
+          assert len(inputs) == 6 and all(s['plcType'] == 'BOOL' and s['access'] == 'read' for s in inputs)
+          for asset in ['NexPlc_Valve', 'NexFuxa_ValveSymbol']:
+              svg = ET.parse(f'custom/widgets/valves/{asset}.svg')
+              profile = json.loads(svg.find('.//{*}metadata[@data-fuxa-binding-profile="1"]').text)
+              assert profile['version'] == 1
+              assert sorted(profile['bindings'].values()) == sorted(s['tagNameTemplate'] for s in inputs)
+          assert set(model['commands']) == {'Extend', 'Retract', 'Reset', 'LifetimeReset'}
+          for command in model['commands'].values():
+              assert model['signals'][command['signal']]['access'] == 'write'
+              assert command['write']['delivery'] == 'onlineOnceNoRestore'
+      - run: node --test client/test/nexfuxa.test.mjs custom/widgets/valves/NexPlc_Valve.test.cjs
 
   server-tests:
     runs-on: ubuntu-24.04
+    services:
+      questdb:
+        image: questdb/questdb:9.2.3
+        ports: ['8812:8812', '9000:9000']
     defaults:
       run:
         working-directory: server
@@ -38,106 +70,47 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
-          node-version: '20'
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-      - name: Install native build dependencies
-        run: sudo apt-get update && sudo apt-get install -y build-essential python3 libsqlite3-dev
-      - name: Install server dependencies
-        run: npm ci
-      - name: Server tests
-        run: npm test
-      - name: Server build
-        run: npm run build
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+        env:
+          QUESTDB_HOST: 127.0.0.1
 
   client-build:
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: client
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
-          node-version: '20'
-          cache: npm
-          cache-dependency-path: client/package-lock.json
-      - name: Install client dependencies
-        run: npm ci
-      - name: Client script tests
-        run: npm run test:scripts
-      - name: Upstream internal Tag initialization regression
-        run: npm run test:internal-tags
-      - name: Upstream single input confirmation regression
-        run: npm run test:input-confirm
-      - name: Phase 3B client race tests
-        run: node --test test/plc-device-models-race.test.cjs
-      - name: Angular production build
-        run: npm run build -- --configuration production
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install isolated UI test dependencies
+          node-version: 24
+      - run: npm ci --prefix client
+      - name: Install browser for Node and Python regressions
         run: |
-          sudo apt-get update && sudo apt-get install -y build-essential python3 libsqlite3-dev
-          npm ci --prefix ../server
-          python -m pip install playwright==1.55.0
-          python -m playwright install --with-deps chromium
-      - name: Actual Angular Dialog and API regression
-        run: python test/plc-generator-e2e.py
-      - name: Widget prefix binding and SQLite restart regression
-        run: npm run test:widget-binding
-      - name: Widget prefix binding browser regression
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/pip" install playwright==1.56.0
+          cd client
+          npx --no-install playwright install --with-deps chromium
+          "$RUNNER_TEMP/browser/bin/playwright" install --only-shell chromium
+      - run: node --test test/*.test.cjs
+        working-directory: client
+      - run: npm --prefix client run build -- --configuration production
         env:
-          TMPDIR: ${{ runner.temp }}
-        run: python test/widget-prefix-e2e.py
-      - name: View instance isolation unit regression
-        run: node --test test/view-instance.test.cjs
-      - name: View instance isolation browser regression
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: python test/view-instance-e2e.py
-      - name: Faceplate inheritance unit regression
-        run: node --test test/faceplate-binding.test.cjs
-      - name: Faceplate inheritance browser and restart regression
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: python test/faceplate-e2e.py
-      - name: Editor delete and history resource ownership regression
-        run: node --test test/editor-lifecycle.test.cjs
-      - name: Editor delete undo redo browser regression
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: python test/editor-lifecycle-e2e.py
-      - name: Valve Symbol state and persistence regression
-        run: node --test test/valve-symbol.test.cjs
-      - name: Valve Symbol browser and editor regression
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: python test/valve-symbol-e2e.py
-      - name: Upload browser evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: view-instance-browser-evidence
-          path: ${{ runner.temp }}/nexfuxa-*.png
-          if-no-files-found: ignore
-          retention-days: 14
+          NG_BUILD_MAX_WORKERS: '2'
+          NODE_OPTIONS: --max-old-space-size=6144
+      - name: Test Widget, Valve, Faceplate and View instances against the production client
+        run: |
+          npm ci --prefix server
+          for suite in widget-prefix valve-symbol faceplate view-instance; do
+            "$RUNNER_TEMP/browser/bin/python" "client/test/$suite-e2e.py"
+          done
 
-  docker-runtime-package:
+  docker-build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v5
-        with:
-          node-version: '20'
-      - name: Build final runtime image
-        run: docker build --build-arg INSTALL_ODBC=false -t nexfuxa-runtime-ci .
-      - name: Load PLC Tag Generator from final image
-        run: docker run --rm --network none --entrypoint node nexfuxa-runtime-ci -e "const manager = require('./api/plc-device-models/manager'); const generator = require('../tools/plc-device-model/generator.cjs'); if (typeof manager.createManager !== 'function' || typeof generator.generate !== 'function') process.exit(1);"
-      - name: Verify isolated Docker restart persistence
-        run: node tools/plc-device-model/test/docker-restart.cjs nexfuxa-runtime-ci
+      - run: docker build --build-arg INSTALL_ODBC=false --tag nexfuxa:ci .

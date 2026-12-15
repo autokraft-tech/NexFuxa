@@ -7,6 +7,7 @@
 | `upstream/master` | Official FUXA source from `https://github.com/frangoteam/FUXA.git` |
 | `origin/master` | Clean official-source mirror in `https://github.com/autokraft-tech/NexFuxa.git` |
 | `origin/nexfuxa` | Permanent customization branch and GitHub default branch |
+| `rewrite/nexfuxa-v2` | One-time clean rewrite from upstream/master at `cd5ced49bcae2c6c9efedd734101d077a826c930`. Keep `nexfuxa` as the legacy reference. |
 | `feature/*` | Features created from the current `nexfuxa`, with PRs targeting `nexfuxa` |
 
 The local checkout also retains `legacy-fuxa` pointing to `autokraft-tech/FUXA` to preserve its earlier remote references. Use `origin` for NexFuxa work. A remote named `origin` must not point to that older fork.
@@ -42,7 +43,11 @@ Follow the [repository artifact policy](https://github.com/autokraft-tech/NexFux
 
 Before each commit inspect `git status`, `git diff`, `git diff --cached --name-status`, `git diff --cached --check` and `git ls-files`. Review each intended path and justify every addition, including whether it has lasting product or test value. Stage explicit reviewed paths; do not use unreviewed `git add .`, `git add -A` or `git add --all`. An ignore rule does not remove an already tracked artifact. Do not include unrelated cleanup or automatically push, merge or deploy.
 
-### PR checks
+### Rewrite checks
+
+For `rewrite/nexfuxa-v2`, use Node 22.18+ with TypeScript stripping or Node 24. Install dependencies in client and server with `npm ci`. Run server tests and build, client regression tests per `client/test/README.md`, and `node --test client/test/nexfuxa.test.mjs custom/widgets/valves/NexPlc_Valve.test.cjs` from the root. Build the production client into a temporary output path. Set FUXA_TEST_CLIENT_DIST to that absolute path for the four Python Playwright tests in client/test. Test the Docker image offline with disposable storage. Engineering has its own tests and repository. See [upstream changes](UPSTREAM_CHANGES.md).
+
+### Legacy nexfuxa PR checks
 
 The [NexFuxa CI workflow](https://github.com/autokraft-tech/NexFuxa/blob/nexfuxa/.github/workflows/nexfuxa-ci.yml) runs for PRs targeting `nexfuxa`, pushes to `nexfuxa`, and manual dispatch. Before merging a customization PR, require all four checks to pass on its current head: `plc-model-tests` (Phase 3A/3B/3B.1), `server-tests` (server tests and TypeScript build), `client-build` (script and Tag Generator race tests plus Angular production build), and `docker-runtime-package` (final image build, runtime module load, and disposable-volume restart persistence). Review any failure and fix the cause on the PR branch; do not skip a failing check. The workflow tests with Node.js 20 in isolated GitHub-hosted Ubuntu 24.04 jobs with no production credentials or PLC connection. The Docker check uses `INSTALL_ODBC=false`, an isolated temporary volume removed after the test, and no registry push. Node.js 22 and Docker runtime upgrades need separate planning and validation.
 

@@ -35,13 +35,13 @@ def run_browser(url, server, editor=True):
         def open_source(id, card=False):
             views = cards if card else dialogs
             count = views.count()
-            host.locator(f'[id^="{id}__view_instance_"]').dispatch_event('click')
+            host.locator(f'[id="{id}"]').dispatch_event('click')
             expect(views).to_have_count(count + 1)
-            expect(views.last.locator('[id^="feedback__"] [id^="statusText_"]')).to_have_count(1)
+            expect(views.last.locator('g[id$="-feedback"] [id^="statusText_"]')).to_have_count(1)
             return views.last
 
         def text(view, widget='feedback', field='statusText_'):
-            return view.locator(f'[id^="{widget}__view_instance_"] [id^="{field}"]')
+            return view.locator(f'g[id$="-{widget}"] [id^="{field}"]')
 
         def close(index=0, card=False):
             views = cards if card else dialogs
@@ -63,7 +63,7 @@ def run_browser(url, server, editor=True):
             expect(text(dialogs.nth(index), 'manual')).to_have_text('EXTENDED')
             expect(dialogs.nth(index).get_by_role('alert')).to_have_count(0)
         page.screenshot(path=str(Path(tempfile.gettempdir()) / 'nexfuxa-faceplate-runtime.png'))
-        dialogs.nth(0).locator('[id^="secondary__view_instance_"]').dispatch_event('click')
+        dialogs.nth(0).locator('g[id$="-secondary"]').dispatch_event('click')
         expect(dialogs).to_have_count(3)
         values('V101', {0,5})
         expect(text(dialogs.nth(2))).to_have_text('EXTENDED')
@@ -159,8 +159,8 @@ def run_browser(url, server, editor=True):
             panel.screenshot(path=str(Path(tempfile.gettempdir()) / 'nexfuxa-faceplate-property.png'))
             page.get_by_role('tab', name='Events', exact=True).click()
             page.locator('flex-event .my-form-field mat-select').nth(1).click()
-            expect(page.get_by_role('option', name='Open Faceplate (Dialog)', exact=True)).to_have_count(1)
-            expect(page.get_by_role('option', name='Open Faceplate (Card)', exact=True)).to_have_count(1)
+            expect(page.get_by_role('option', name='Open Dialog', exact=True)).to_have_count(1)
+            expect(page.get_by_role('option', name='Open Card', exact=True)).to_have_count(1)
             page.screenshot(path=str(Path(tempfile.gettempdir()) / 'nexfuxa-faceplate-actions.png'))
             page.keyboard.press('Escape')
             page.get_by_role('button', name='OK', exact=True).click()

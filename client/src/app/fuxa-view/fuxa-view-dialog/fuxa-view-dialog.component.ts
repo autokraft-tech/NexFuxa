@@ -1,9 +1,9 @@
 import { Component, Inject, OnInit } from '@angular/core';
-import type { WidgetPrefixBinding } from '../../_helpers/widget-binding';
 import { Hmi, View } from '../../_models/hmi';
 import { GaugesManager } from '../../gauges/gauges.component';
 import { MAT_DIALOG_DATA as MAT_DIALOG_DATA, MatDialogRef as MatDialogRef } from '@angular/material/dialog';
 import { ProjectService } from '../../_services/project.service';
+import type { PageNavigationRequest } from '../fuxa-view.component';
 
 @Component({
     selector: 'app-fuxa-view-dialog',
@@ -29,6 +29,11 @@ export class FuxaViewDialogComponent implements OnInit {
     onCloseDialog() {
         this.dialogRef.close();
     }
+
+    onPage(request: PageNavigationRequest) {
+        this.dialogRef.close();
+        this.data.onPage(request);
+    }
 }
 
 export interface FuxaViewDialogData {
@@ -38,5 +43,6 @@ export interface FuxaViewDialogData {
     view: View;
     variablesMapping: [];
     sourceDeviceId?: string;
-    faceplateBinding?: WidgetPrefixBinding;
+    onPage: (request: PageNavigationRequest) => void;
+    viewIdPrefix?: string;
 }

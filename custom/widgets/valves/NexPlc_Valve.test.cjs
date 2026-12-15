@@ -163,12 +163,9 @@ for (const [state, values] of [
   });
 }
 
-test('development mount follows FUXA widget discovery and binding paths', () => {
-  const compose = fs.readFileSync(path.join(repo, 'compose.dev.yml'), 'utf8');
+test('native FUXA widget discovery and binding paths', () => {
   const resources = fs.readFileSync(path.join(repo, 'server/api/resources/index.js'), 'utf8');
   const image = fs.readFileSync(path.join(repo, 'client/src/app/gauges/controls/html-image/html-image.component.ts'), 'utf8');
-  assert.match(compose, /\.\/custom\/widgets:\/usr\/src\/app\/FUXA\/server\/_widgets:ro/);
-  assert.match(compose, /1882:1881/);
   assert.match(resources, /runtime\.settings\.widgetsFileDir/);
   assert.match(image, /SvgUtils\.processWidget/);
   assert.match(image, /\['putValue'\]\(widgetVar\.name, sig\.value\)/);

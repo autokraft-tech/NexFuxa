@@ -6,12 +6,22 @@
 
 const Events = require('../events');
 const recipeUtils = require('./recipe-utils');
+const tagPermission = require('../devices/tag-permission');
 
 var settings;
 var logger;
 var runtime;
 const runningRecipes = new Map();
 let nextGen = 0;
+
+// Integer and float tag types (lowercase) as defined by the device drivers,
+// including the Modbus byte-order variants (LE/MLE) and the SNMP numeric types.
+// 64-bit values are written as JS numbers, same as the drivers do.
+const INT_TAG_TYPES = ['int', 'dint', 'int16', 'int32', 'sbyte', 'uint', 'udint', 'dword', 'uint16', 'uint32', 'int64', 'uint64',
+    'int16le', 'uint16le', 'int32le', 'uint32le', 'int32mle', 'uint32mle', 'int64le',
+    'integer', 'counter32', 'gauge32', 'unsigned32', 'timeticks', 'counter64'];
+const FLOAT_TAG_TYPES = ['real', 'float', 'double', 'number', 'float32', 'float64',
+    'float32le', 'float64le', 'float32mle', 'float64mle'];
 
 /**
  * Initialize the recipe service with runtime dependencies.
@@ -73,7 +83,7 @@ function coerceValue(value, tagType) {
     }
 
     // Integer family
-    if (type === 'int' || type === 'dint' || type === 'int16' || type === 'int32') {
+    if (INT_TAG_TYPES.indexOf(type) !== -1) {
         if (value === '') {
             return 0;
         }
@@ -88,7 +98,7 @@ function coerceValue(value, tagType) {
     }
 
     // Float/Real family
-    if (type === 'real' || type === 'float' || type === 'double' || type === 'number') {
+    if (FLOAT_TAG_TYPES.indexOf(type) !== -1) {
         if (value === '') {
             return 0;
         }
@@ -130,8 +140,13 @@ function coerceValue(value, tagType) {
  * Emit a progress event via Socket.IO for a single entry.
  * @param {string} eventType - The IoEventType constant
  * @param {Object} payload - Event payload
+ * @param {number} [gen] - Execution generation that still owns this progress
  */
-function _emitProgress(eventType, payload) {
+function _emitProgress(eventType, payload, gen) {
+    // A canceled operation can finish after a successor has taken over the dialog.
+    if (gen !== undefined && runningRecipes.get(payload.recipeId) !== gen) {
+        return;
+    }
     if (runtime && runtime.io) {
         runtime.io.emit(eventType, payload);
     }
@@ -186,9 +201,12 @@ async function downloadRecipe(recipeId) {
                 index: i,
                 total: total,
                 status: 'writing'
-            });
+            }, gen);
 
             try {
+                if (!tagPermission.canWriteInContext(entry.tagId)) {
+                    throw new Error('Write not authorized for tag ' + (entry.tagName || entry.tagId));
+                }
                 var coerced = coerceValue(entry.value, entry.tagType);
                 var result = await runtime.devices.setTagValue(entry.tagId, coerced);
                 if (result === null || result === undefined) {
@@ -204,7 +222,7 @@ async function downloadRecipe(recipeId) {
                     total: total,
                     status: 'success',
                     value: coerced
-                });
+                }, gen);
 
                 successCount++;
             } catch (err) {
@@ -217,7 +235,7 @@ async function downloadRecipe(recipeId) {
                     total: total,
                     status: 'error',
                     error: err.message
-                });
+                }, gen);
 
                 errors.push({
                     entryId: entry.id,
@@ -247,13 +265,13 @@ async function downloadRecipe(recipeId) {
                 successCount: successCount,
                 errorCount: errorCount,
                 errors: errors
-            });
+            }, gen);
         }
     } catch (err) {
         _emitProgress(Events.IoEventTypes.RECIPE_DOWNLOAD_ERROR, {
             recipeId: recipeId,
             error: err.message
-        });
+        }, gen);
         throw err;
     } finally {
         if (runningRecipes.get(recipeId) === gen) {
@@ -312,9 +330,12 @@ async function uploadRecipe(recipeId) {
                 index: i,
                 total: total,
                 status: 'reading'
-            });
+            }, gen);
 
             try {
+                if (!tagPermission.canReadInContext(entry.tagId)) {
+                    throw new Error('Read not authorized for tag ' + (entry.tagName || entry.tagId));
+                }
                 var value = await runtime.devices.getTagValue(entry.tagId);
                 if (value === null || value === undefined) {
                     throw new Error('Read failed for tag ' + (entry.tagName || entry.tagId));
@@ -330,7 +351,7 @@ async function uploadRecipe(recipeId) {
                     total: total,
                     status: 'success',
                     value: value
-                });
+                }, gen);
 
                 successCount++;
             } catch (err) {
@@ -343,7 +364,7 @@ async function uploadRecipe(recipeId) {
                     total: total,
                     status: 'error',
                     error: err.message
-                });
+                }, gen);
 
                 errors.push({
                     entryId: entry.id,
@@ -381,13 +402,13 @@ async function uploadRecipe(recipeId) {
                 successCount: successCount,
                 errorCount: errorCount,
                 errors: errors
-            });
+            }, gen);
         }
     } catch (err) {
         _emitProgress(Events.IoEventTypes.RECIPE_UPLOAD_ERROR, {
             recipeId: recipeId,
             error: err.message
-        });
+        }, gen);
         throw err;
     } finally {
         if (runningRecipes.get(recipeId) === gen) {
@@ -416,6 +437,8 @@ function isRecipeRunning(recipeId) {
 module.exports = {
     init: init,
     coerceValue: coerceValue,
+    INT_TAG_TYPES: INT_TAG_TYPES,
+    FLOAT_TAG_TYPES: FLOAT_TAG_TYPES,
     downloadRecipe: downloadRecipe,
     uploadRecipe: uploadRecipe,
     cancelRecipe: cancelRecipe,
