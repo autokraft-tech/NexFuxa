@@ -15,6 +15,26 @@
     <mat-form-field><mat-label>Symbol label</mat-label><input matInput [(ngModel)]="property.componentUi.metadata.label"></mat-form-field>
     <mat-form-field><mat-label>Symbol description</mat-label><input matInput [(ngModel)]="property.componentUi.metadata.description"></mat-form-field>
 </div>
+<ng-container *ngIf="mode === 'object'; else legacy">
+    <mat-form-field style="width:100%">
+        <mat-label>Prefix</mat-label>
+        <input matInput aria-label="Prefix" [ngModel]="prefix" (ngModelChange)="selectPrefix($event)" [matAutocomplete]="objects">
+        <mat-autocomplete #objects="matAutocomplete">
+            <mat-option *ngFor="let item of choices" [value]="item.prefix">
+                {{item.prefix}} · {{deviceName(item.deviceId)}} · {{item.description}}
+            </mat-option>
+        </mat-autocomplete>
+    </mat-form-field>
+    <div role="status" [class.binding-error]="error">{{error || 'Valid'}}</div>
+    <details *ngIf="selected as obj">
+        <summary>Binding details</summary>
+        <div>{{obj.modelId}} {{obj.modelVersion}} · {{deviceName(obj.deviceId)}} · {{obj.instanceId}}</div>
+        <div *ngFor="let entry of obj.members | keyvalue">{{entry.key}} → {{entry.value.tagId}}</div>
+    </details>
+</ng-container>
+<ng-template #legacy>
+<div *ngIf="migrationError">{{migrationError}}</div>
+<button mat-button *ngIf="migration" (click)="migrate()">Migrate to {{migration.prefix}} · {{deviceName(migration.deviceId)}} · {{migration.instanceId}}</button>
 <mat-form-field><mat-label>Binding Mode</mat-label>
     <mat-select [value]="mode" (selectionChange)="change($event.value)" aria-label="Binding Mode">
         <mat-option value="manual">Manual Binding</mat-option>
@@ -44,4 +64,5 @@
         </div>
     </div>
 </ng-container>
+</ng-template>
 </ng-container>

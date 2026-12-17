@@ -53,7 +53,7 @@
 					</div>
 				</div>
 			</mat-tab>
-			<mat-tab label="{{'gauges.property-events' | translate}}" *ngIf="eventsSupported">
+			<mat-tab label="{{'gauges.property-events' | translate}}" *ngIf="eventsSupported && !$any(property).objectBinding">
 				<div class="mat-tab-container">
 					<div class="toolbox">
 						<button mat-icon-button (click)="onAddEvent()" matTooltip="{{'gauges.property-tooltip-add-event' | translate}}">
@@ -65,7 +65,7 @@
 					</div>
 				</div>
 			</mat-tab>
-			<mat-tab label="{{'gauges.property-actions' | translate}}" *ngIf="actionsSupported">
+			<mat-tab label="{{'gauges.property-actions' | translate}}" *ngIf="actionsSupported && !$any(property).objectBinding">
 				<div class="mat-tab-container">
 					<div class="toolbox">
 						<button mat-icon-button (click)="onAddAction()">

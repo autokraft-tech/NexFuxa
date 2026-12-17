@@ -2,6 +2,8 @@ import { SvgUtils } from '../_helpers/svg-utils';
 import { HmiService } from '../_services/hmi.service';
 import { bind, Context, readOnly } from './binding';
 import { context, Instance } from './faceplate';
+import { objectIndex, ObjectResolution, resolveObject } from './object-binding';
+import { valveFaceplate } from './valve-faceplate';
 import { valveSymbol } from './components';
 
 export { readOnly };
@@ -21,6 +23,9 @@ export function hasWidgets(view: any) {
 }
 
 export function profile(svg: Element) {
+    if (svg?.querySelector('metadata[data-object-binding="2"][data-nexfuxa-valve-symbol]')) {
+        return {objectBinding: {schemaVersion: 2, instanceId: ''}, varsToBind: []};
+    }
     const node = svg?.querySelector('metadata[data-fuxa-binding-profile="1"]');
     if (node) {
         try { return {bindingProfile: JSON.parse(node.textContent)}; }
@@ -72,16 +77,35 @@ export class ViewAdapter {
                         if (a.localName === 'href' && a.value.startsWith('#') && ids.has(a.value.slice(1))) a.value = '#' + ids.get(a.value.slice(1));
                         else if (a.value.includes('url(')) a.value = urls(a.value);
                     }
-                    if (el.localName === 'style') el.textContent = urls(el.textContent).replace(/([^{}]+)\{/g,
-                        selector => selector.replace(/#([\w-]+)/g,(all,id)=>ids.has(id) ? '#' + ids.get(id) : all));
+                    if (el.localName === 'style') {
+                        el.textContent = urls(el.textContent).replace(/([^{}]+)\{/g,
+                            selector => selector.replace(/#([\w-]+)/g,(all,id)=>ids.has(id) ? '#' + ids.get(id) : all));
+                    }
                 });
                 copy.svgcontent = new XMLSerializer().serializeToString(svg);
             }
         }
+        const resolve = objectIndex(devices);
         for (const item of Object.values(copy.items) as any[]) {
             const p = item?.property;
             if (p?.type !== 'widget') continue;
-            for (const row of bind(p, devices, this.inherited)) if (row.error) this.errors.add(row.error);
+            if (p.objectBinding) {
+                const result: ObjectResolution = p.objectBinding.schemaVersion === 2 ?
+                    resolve({instanceId:p.objectBinding.instanceId}) : {error:'Invalid object reference'};
+                p.resolvedObject = result;
+                p.varsToBind = Object.entries(result.instance?.members || {}).filter(([,m]) => m.access === 'read')
+                    .map(([path,m]) => ({path,variableId:m.tagId,originalName:Object.keys(result.tags).find(k => result.tags[k] === m.tagId)}));
+                p.events = [];
+                p.actions = [];
+                delete p.variableId;
+                if (result.error) this.errors.add(result.error);
+                if (result.instance) {
+                    p.componentUi ??= {};
+                    const metadata = p.componentUi.metadata ??= {};
+                    metadata.label ||= result.instance.label || result.instance.prefix;
+                    metadata.description ||= result.instance.description;
+                }
+            } else for (const row of bind(p, devices, this.inherited)) if (row.error) this.errors.add(row.error);
             if (!p.svgContent || !p.scriptContent?.content) continue;
             const svg = new DOMParser().parseFromString(p.svgContent,'image/svg+xml').querySelector('svg');
             if (!svg) continue;
@@ -120,21 +144,28 @@ export class ViewAdapter {
         if (!api || !svg) return;
         const symbol = valveSymbol(svg,p);
         if (!symbol && !readOnly(p)) return;
-        const ctx = context(p,this.inherited);
+        const result: ObjectResolution = p.resolvedObject;
+        const ctx = result?.instance || context(p,this.inherited);
         const vars = p.varsToBind || [];
         const values = {};
         const stale = new Set<string>();
         const sources = new Set(ctx ? [ctx.deviceId] : vars.filter(v => v.variableId)
             .map(v => hmi.projectService.getDeviceFromTagId(v.variableId)?.id).filter(Boolean));
-        const invalid = vars.some(v => symbol?.bindings[v.originalName] && !v.variableId);
+        let invalid = !!result?.error || vars.some(v => symbol?.bindings[v.originalName] && !v.variableId);
         const offline = new Set<string>();
         let online = true;
-        const render = () => symbol?.update(values,online,invalid ? 'BINDING_ERROR' : stale.size ? 'STALE' : 'WAITING');
+        let windowView: ReturnType<typeof valveFaceplate>;
+        const render = () => {
+            const missing = invalid ? 'BINDING_ERROR' : stale.size ? 'STALE' : 'WAITING';
+            symbol?.update(values,online,missing);
+            if (windowView?.panel.open) windowView.update({values,online,missing});
+        };
         const reset = (connected: boolean) => {
             online = connected;
             stale.clear();
             for (const v of vars) {
-                if (symbol && symbol.bindings[v.originalName]) values[symbol.bindings[v.originalName]] = null;
+                if (v.path) values[v.path] = null;
+                else if (symbol && symbol.bindings[v.originalName]) values[symbol.bindings[v.originalName]] = null;
                 else if (v.variableId) api.putValue?.(v.name,null);
             }
             render();
@@ -143,6 +174,38 @@ export class ViewAdapter {
             container.setAttribute('data-fuxa-module',moduleId);
             api.getSnapshot = () => ({instanceKey:JSON.stringify(ctx),values:{...values}});
             this.life.own(()=>symbol.destroy());
+        }
+        if (result && symbol) {
+            const revalidate = () => {
+                const current = resolveObject(Object.values(hmi.projectService.getDevices()), {instanceId:p.objectBinding.instanceId});
+                if (current.error || JSON.stringify(current.instance) !== JSON.stringify(result.instance)) {
+                    invalid = true;
+                    result.error ||= current.error || 'Object changed. Reload view.';
+                    windowView?.close();
+                    reset(true);
+                }
+            };
+            const open = () => {
+                revalidate();
+                const existing = Array.from(document.querySelectorAll<HTMLDialogElement>('dialog.nex-valve[open]'))
+                    .find(d => d.dataset.instance && d.dataset.instance === result.instance?.instanceId);
+                if (existing && !invalid) {
+                    existing.dispatchEvent(new PointerEvent('pointerdown'));
+                    existing.focus();
+                    return;
+                }
+                windowView?.close();
+                windowView = valveFaceplate(invalid ? undefined : result.instance,svg,result.error,() => windowView = undefined);
+                render();
+            };
+            const project = hmi.projectService.onLoadHmi.subscribe(revalidate);
+            svg.style.cursor = 'pointer';
+            svg.addEventListener('click',open);
+            this.life.own(() => {
+                project.unsubscribe();
+                svg.removeEventListener('click',open);
+                windowView?.close();
+            });
         }
         const status = hmi.onDeviceChanged.subscribe((msg:any)=>{
             if (!sources.has(msg.id)) return;
@@ -153,20 +216,22 @@ export class ViewAdapter {
         });
         const connection = hmi.onServerConnection$.subscribe(up => reset(up && !offline.size));
         const signal = hmi.onVariableChanged.subscribe(sig=>{
-            if (!online) return;
+            if (!online || (result && invalid)) return;
             for (const v of vars) {
                 if (!v.variableId || v.variableId !== sig.id) continue;
                 if (!symbol) {
                     api.putValue?.(v.name,sig.value);
                     continue;
                 }
-                const path = symbol.bindings[v.originalName];
+                const path = v.path || symbol.bindings[v.originalName];
                 if (!path) continue;
                 const quality = String(sig.quality ?? '').toLowerCase();
                 if (quality === 'stale') stale.add(path);
                 else stale.delete(path);
                 const value = String(sig.value).toLowerCase();
                 values[path] = quality && !['good','192','ok'].includes(quality) ? null :
+                    v.path && result.instance.members[path].dataType !== 'BOOL' ?
+                        (sig.value != null && value.trim() && Number.isFinite(Number(value)) ? Number(value) : null) :
                     ['true','1'].includes(value) ? true : ['false','0'].includes(value) ? false : null;
                 render();
             }

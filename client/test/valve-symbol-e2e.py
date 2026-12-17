@@ -123,7 +123,9 @@ def run_browser(url, server):
         wizard=page.get_by_role('button',name='CLOSE',exact=True)
         if wizard.count(): wizard.click()
         page.get_by_text('Valve Symbol Phase B',exact=True).first.click()
-        page.locator('input[accept="image/png|jpg|svg"]').first.set_input_files(runner.ROOT/'custom/widgets/valves/NexFuxa_ValveSymbol.svg')
+        # Recreate the v1 asset, before object binding was declared.
+        legacy = (runner.ROOT/'custom/widgets/valves/NexFuxa_ValveSymbol.svg').read_bytes().replace(b' data-object-binding="2"', b'')
+        page.locator('input[accept="image/png|jpg|svg"]').first.set_input_files(dict(name='NexFuxa_ValveSymbol.svg', mimeType='image/svg+xml', buffer=legacy))
         page.wait_for_function("localStorage.getItem('NexFuxa_ValveSymbol.svg') !== null")
         page.locator('#svgroot').click(position=dict(x=760,y=300))
         page.locator('gauge-base button').click()

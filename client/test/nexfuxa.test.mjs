@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bind, preview, readOnly } from '../src/app/nexfuxa/binding.ts';
+import { bind, preview, readOnly, migrationCandidate } from '../src/app/nexfuxa/binding.ts';
 const ctx = {deviceId:'ads',parameters:{'#1':'V1','#2':'ok'}};
 const tag = {id:'t',name:'V1_ok',type:'BOOL'};
 const devices = [{id:'ads',tags:{t:tag}}];
@@ -54,4 +54,24 @@ for (const name of ['valve-states','valve-partial-data']) test(name,()=>{
         const state=valveState(c.inputs,c.connected);
         for (const [k,v] of Object.entries(c.expected)) assert.equal(state[k],v,k);
     }
+});
+
+test('migration requires one exact match and preserves ambiguous legacy data', () => {
+    const instance = {instanceId:'stable',prefix:'V1',deviceId:'ads'};
+    const resolve = () => ({instance,tags:{feedback:'t'}});
+    const candidate = (p,objects = [instance]) => migrationCandidate(p,devices,objects,resolve);
+    const p = widget();
+    assert.equal(candidate(p),instance);
+    assert.deepEqual(p,widget());
+    assert.equal(candidate(p,[instance,instance]),undefined);
+    assert.equal(candidate(p,[{...instance,deviceId:'other'}]),undefined);
+    for (const custom of [{events:[{}]},{actions:[{}]},{inheritFaceplateBinding:true},
+        {manualBindings:[{variableId:'stored'}]}]) assert.equal(candidate({...p,...custom}),undefined);
+    delete p.prefixBinding;
+    assert.equal(candidate(p),undefined);
+    p.varsToBind[0].variableId='t';
+    assert.equal(candidate(p),instance);
+    p.varsToBind.push({originalName:'_ps_label',variableId:'extra'});
+    assert.equal(candidate(p),undefined);
+    assert.equal(readOnly({objectBinding:{schemaVersion:2,instanceId:''}}),true);
 });
