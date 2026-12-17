@@ -4,6 +4,7 @@ WORKDIR /usr/src/app/client
 COPY client/package*.json ./
 RUN npm install --no-audit --no-fund
 COPY client/ ./
+COPY custom/widgets/valves/NexFuxa_ValveSymbol.svg ../custom/widgets/valves/
 RUN npm run build -- --configuration production
 
 # --- STAGE 2: Server & Native Dependencies Builder ---
