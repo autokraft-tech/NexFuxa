@@ -32,7 +32,8 @@ export function valveSymbol(svg: SVGSVGElement, property: any) {
     const angle = [90,180,270].includes(metadata.direction) ? metadata.direction : 0;
     const label = metadata.label || property.varsToBind.find(v => v.originalName === '_ps_label')?.variableValue || 'Valve';
     const font = spec.tokens.font;
-    set(svg,{viewBox:layout.viewBox.join(' '),width:'100%',height:'100%',tabindex:0,role:'button',
+    // The editor's image group carries its own background fill, often white.
+    set(svg,{fill:spec.tokens.color.text,viewBox:layout.viewBox.join(' '),width:'100%',height:'100%',tabindex:0,role:'button',
         'aria-label':label,'font-family':font.family,'font-size':font.label});
     box(part('hit'),layout.viewBox);
     box(part('fault'),layout.alarmBox);

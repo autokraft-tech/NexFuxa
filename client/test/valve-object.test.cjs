@@ -53,6 +53,8 @@ test('read-only Valve dialogs revalidate, isolate state and release observers', 
             const artwork = new DOMParser().parseFromString(svg,'image/svg+xml').documentElement;
             // HtmlImage removes script nodes before inserting the imported artwork.
             artwork.querySelectorAll('script').forEach(node => node.remove());
+            host.style.fill = '#fff';
+            artwork.removeAttribute('fill'); // Previously saved images inherited the host colour.
             host.append(artwork);
             const marker = document.createElementNS(artwork.namespaceURI,'script');
             marker.setAttribute('type','application/json');
@@ -68,6 +70,8 @@ test('read-only Valve dialogs revalidate, isolate state and release observers', 
         }
         click.A();
         const dialogs = () => [...document.querySelectorAll('dialog')];
+        const fills = [...document.querySelectorAll('body > div [data-part=status], body > div [data-part=label], body > div [data-part=icons] text')]
+            .map(node => getComputedStyle(node).fill);
         const scripts = document.querySelectorAll('dialog svg script').length;
         const states = dialogs().map(d => d.querySelector('aside').textContent);
         if (dialogs()[0].querySelectorAll('nav button').length < 2) throw Error(dialogs()[0].innerText);
@@ -84,12 +88,13 @@ test('read-only Valve dialogs revalidate, isolate state and release observers', 
         click.missing();
         const failure = dialogs()[0].innerText;
         adapter.close();
-        return {scripts,states,cfg,tabs,remaining,cleared,failure,open:dialogs().length,
+        return {fills,scripts,states,cfg,tabs,remaining,cleared,failure,open:dialogs().length,
             observers:[project,changed,status,connection].map(s=>s.listeners.size),
             missingTargets:copy.items.missing.property.varsToBind,persisted:view.items.A.property.varsToBind};
     },{modules,svg});
     assert.deepEqual(errors,[]);
     assert.equal(result.scripts,0);
+    assert.deepEqual(result.fills,Array(9).fill('rgb(32, 38, 46)'));
     assert.deepEqual(result.states.map(s=>s.split(' ')[0]),['EXTENDED','RETRACTED']);
     assert.deepEqual(result.tabs,['Configuration','Operation']);
     assert.equal(result.cfg,'true');
