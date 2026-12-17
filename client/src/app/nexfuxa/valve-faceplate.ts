@@ -113,6 +113,7 @@ export function valveFaceplate(instance: ObjectInstance, svg: SVGSVGElement, err
         const members = Object.keys(instance.members);
         tab('Operation', () => {
             const icon = svg.cloneNode(true) as SVGSVGElement;
+            icon.querySelectorAll('script').forEach(el => el.remove());
             icon.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
             icon.removeAttribute('id');
             icon.removeAttribute('role');

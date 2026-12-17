@@ -50,7 +50,13 @@ test('read-only Valve dialogs revalidate, isolate state and release observers', 
         for (const [id,item] of Object.entries(copy.items)) {
             const host = document.createElement('div');
             document.body.append(host);
-            host.append(new DOMParser().parseFromString(svg,'image/svg+xml').documentElement);
+            const artwork = new DOMParser().parseFromString(svg,'image/svg+xml').documentElement;
+            // HtmlImage removes script nodes before inserting the imported artwork.
+            artwork.querySelectorAll('script').forEach(node => node.remove());
+            host.append(artwork);
+            const marker = document.createElementNS(artwork.namespaceURI,'script');
+            marker.setAttribute('type','application/json');
+            artwork.append(marker);
             window[id] = {};
             adapter.mount(host,item.property,hmi);
             click[id] = () => host.querySelector('svg').dispatchEvent(new MouseEvent('click'));
@@ -62,6 +68,7 @@ test('read-only Valve dialogs revalidate, isolate state and release observers', 
         }
         click.A();
         const dialogs = () => [...document.querySelectorAll('dialog')];
+        const scripts = document.querySelectorAll('dialog svg script').length;
         const states = dialogs().map(d => d.querySelector('aside').textContent);
         if (dialogs()[0].querySelectorAll('nav button').length < 2) throw Error(dialogs()[0].innerText);
         dialogs()[0].querySelectorAll('nav button')[1].click();
@@ -77,11 +84,12 @@ test('read-only Valve dialogs revalidate, isolate state and release observers', 
         click.missing();
         const failure = dialogs()[0].innerText;
         adapter.close();
-        return {states,cfg,tabs,remaining,cleared,failure,open:dialogs().length,
+        return {scripts,states,cfg,tabs,remaining,cleared,failure,open:dialogs().length,
             observers:[project,changed,status,connection].map(s=>s.listeners.size),
             missingTargets:copy.items.missing.property.varsToBind,persisted:view.items.A.property.varsToBind};
     },{modules,svg});
     assert.deepEqual(errors,[]);
+    assert.equal(result.scripts,0);
     assert.deepEqual(result.states.map(s=>s.split(' ')[0]),['EXTENDED','RETRACTED']);
     assert.deepEqual(result.tabs,['Configuration','Operation']);
     assert.equal(result.cfg,'true');
