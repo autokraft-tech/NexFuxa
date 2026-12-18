@@ -54,6 +54,17 @@ export class HmiService {
     variables = {};
     alarms = { highhigh: 0, high: 0, low: 0, info: 0 };
     private socket;
+    private valveSequence = 0;
+
+    valveCommand(request: {viewId: string; itemId: string; instanceId: string; action: string}): Promise<string> {
+        const socket = this.socket;
+        if (!socket?.connected) return Promise.resolve('服务器未连接');
+        return new Promise(resolve => {
+            socket.volatile.timeout(4000).emit('nexfuxa:valve', {
+                ...request, session:socket.id, sequence:++this.valveSequence
+            }, (err, result) => resolve(err ? '结果未知，请核实现场反馈' : result));
+        });
+    }
     private socketToken: string | null = null;
     private endPointConfig: string = EndPointApi.getURL();
     private bridge: any = null;
@@ -242,6 +253,9 @@ export class HmiService {
         });
 
         // devicse status
+        this.socket.on('nexfuxa:objects-changed', () => {
+            if (!window.location.pathname.startsWith('/editor')) this.projectService.onRefreshProject();
+        });
         this.socket.on(IoEventTypes.DEVICE_STATUS, (message) => {
             this.onDeviceChanged.emit(message);
             if (message.status === 'connect-error' && this.hmi?.layout?.show_connection_error) {

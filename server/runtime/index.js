@@ -164,6 +164,12 @@ function init(_io, _api, _settings, _log, eventsMain) {
             logger.info('socket.io disconnection:', socket.id, 'reason', reason);
         });
 
+        require('../nexfuxa/valve-command').attach(socket, {
+            project, devices, tags: tagPermission, log: logger, checkPermission,
+            permission: () => getSocketPermission(socket),
+            allowed: () => isSocketWriteAuthorized(socket) && (!settings.secureEnabled || socket.isAuthenticated)
+        });
+
         // client ask device status
         socket.on(Events.IoEventTypes.DEVICE_STATUS, (message) => {
             if (message === 'get') {
@@ -594,12 +600,18 @@ function stop() {
 function update(cmd, data) {
     return new Promise(function (resolve, reject) {
         try {
-            if (cmd === project.ProjectDataCmdType.SetDevice) {
+            if (cmd === project.ProjectDataCmdType.ImportObjects) {
+                for (const device of data) devices.updateDevice(project.getDevices()[device.id]);
+                alarmsMgr.reset();
+                io.emit('nexfuxa:objects-changed');
+            } else if (cmd === project.ProjectDataCmdType.SetDevice) {
                 devices.updateDevice(data);
                 alarmsMgr.reset();
+                if (data.nexfuxa) io.emit('nexfuxa:objects-changed');
             } else if (cmd === project.ProjectDataCmdType.DelDevice) {
                 devices.removeDevice(data);
                 alarmsMgr.reset();
+                io.emit('nexfuxa:objects-changed');
             } else if (cmd === project.ProjectDataCmdType.SetAlarm || cmd === project.ProjectDataCmdType.DelAlarm) {
                 alarmsMgr.reset();
                 notificatorMgr.reset();

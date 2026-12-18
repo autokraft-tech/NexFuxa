@@ -90,6 +90,9 @@ export class ViewAdapter {
             const p = item?.property;
             if (p?.type !== 'widget') continue;
             if (p.objectBinding) {
+                if (!prefix && !this.inherited && p.svgContent?.includes('data-valve-control="gate-v1"')) {
+                    p.commandSource = {viewId:view.id, itemId:item.id};
+                } else delete p.commandSource;
                 const result: ObjectResolution = p.objectBinding.schemaVersion === 2 ?
                     resolve({instanceId:p.objectBinding.instanceId}) : {error:'Invalid object reference'};
                 p.resolvedObject = result;
@@ -149,7 +152,7 @@ export class ViewAdapter {
         const vars = p.varsToBind || [];
         const values = {};
         const stale = new Set<string>();
-        const sources = new Set(ctx ? [ctx.deviceId] : vars.filter(v => v.variableId)
+        const sources = new Set<string>(ctx ? [ctx.deviceId] : vars.filter(v => v.variableId)
             .map(v => hmi.projectService.getDeviceFromTagId(v.variableId)?.id).filter(Boolean));
         let invalid = !!result?.error || vars.some(v => symbol?.bindings[v.originalName] && !v.variableId);
         const offline = new Set<string>();
@@ -195,7 +198,12 @@ export class ViewAdapter {
                     return;
                 }
                 windowView?.close();
-                windowView = valveFaceplate(invalid ? undefined : result.instance,svg,result.error,() => windowView = undefined);
+                const send = p.commandSource && ((action: string) => {
+                    revalidate();
+                    if (invalid || !online || !windowView?.panel.open) return Promise.resolve('设备上下文已失效');
+                    return hmi.valveCommand({...p.commandSource,instanceId:result.instance.instanceId,action});
+                });
+                windowView = valveFaceplate(invalid ? undefined : result.instance,svg,result.error,() => windowView = undefined,send);
                 render();
             };
             const project = hmi.projectService.onLoadHmi.subscribe(revalidate);
@@ -207,14 +215,24 @@ export class ViewAdapter {
                 windowView?.close();
             });
         }
+        let serverUp = false;
+        const syncConnection = () => {
+            const connected = serverUp && !offline.size;
+            if (online !== connected) reset(connected);
+        };
         const status = hmi.onDeviceChanged.subscribe((msg:any)=>{
-            if (!sources.has(msg.id)) return;
-            if (msg.status === 'connect-error') {
-                offline.add(msg.id);
-                reset(false);
-            } else if (msg.status === 'connect-ok' && offline.delete(msg.id) && !offline.size) reset(true);
+            // ADS status events can use the device name, initial status uses its ID.
+            const id = sources.has(msg.id) ? msg.id : [...sources].find(source =>
+                hmi.projectService.getDeviceFromId?.(source)?.name === msg.id);
+            if (!id) return;
+            if (msg.status === 'connect-ok') offline.delete(id);
+            else if (['connect-error','connect-failed','connect-off','connect-busy'].includes(msg.status)) offline.add(id);
+            syncConnection();
         });
-        const connection = hmi.onServerConnection$.subscribe(up => reset(up && !offline.size));
+        const connection = hmi.onServerConnection$.subscribe(up => {
+            serverUp = up;
+            syncConnection();
+        });
         const signal = hmi.onVariableChanged.subscribe(sig=>{
             if (!online || (result && invalid)) return;
             for (const v of vars) {
