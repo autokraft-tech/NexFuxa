@@ -1536,6 +1536,23 @@ export class EditorComponent implements OnInit, AfterViewInit, OnDestroy {
         }
         dialogRef.afterClosed().subscribe(result => {
             if (result) {
+                if (result.settings.property?.objectBinding) {
+                    const view = this.currentView;
+                    const before = structuredClone(settings);
+                    const after = structuredClone(result.settings);
+                    const restore = snapshot => {
+                        if (view !== this.currentView || !view.items[snapshot.id]) return;
+                        callback(structuredClone(snapshot));
+                        this.saveView(view);
+                        this.checkSvgElementsMap(true);
+                    };
+                    this.winRef.nativeWindow.svgEditor.canvas.undoMgr.addCommandToHistory({
+                        getText: () => 'Edit object binding',
+                        elements: () => [document.getElementById(after.id)],
+                        apply: () => restore(after),
+                        unapply: () => restore(before)
+                    });
+                }
                 callback(result.settings);
                 this.saveView(this.currentView);
                 this.gaugesManager.initInEditor(result.settings, this.resolver, this.viewContainerRef, elementWithLanguageText);

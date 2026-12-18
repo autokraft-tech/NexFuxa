@@ -35,6 +35,12 @@ All six status values must be valid before any live state, including FAULT or CO
 
 ## NexFuxa Valve Symbol
 
-`NexFuxa_ValveSymbol.svg` is a separate, read-only Widget for the Component UI Design System v1.0 native runtime. Import it into a NexFuxa View and configure existing Prefix/Inherit bindings; its property panel provides Compact, Standard, Detailed, Label, Description and equipment direction. It preserves the selected Valve25 geometry and carries the same complete MIT notice. The existing `NexPlc_Valve.svg` and its six-value gate are unchanged.
+Import the Engineering devices.json with Object Binding v2, then select a Prefix in Widgets → Valve Symbol. The saved reference is the stable instance ID. This double-acting Valve25 Symbol and legacy Prefix/Inherit Widgets remain read-only. Clicking the object-bound Symbol opens a Faceplate with independent feedback, configuration and diagnostics.
 
-It uses the Valve25 source and MIT provenance documented above, retaining the three path geometries, actuator rectangle, internal transforms and dual ports; adaptations cover outer layout, state fill and non-scaling outlines. The complete license and source checksum accompany the SVG. This asset requires a client with the Valve Symbol native renderer; it does not execute its source library script, implement a new Faceplate, write commands/configuration, or automatically migrate saved Widgets.
+## Gate Valve
+
+Widgets → Gate Valve · 开关阀 uses the plain gate geometry from FUXA-SVG-Widgets, Proc. Engineering/Proc. Eng. Valves/01_Gate Valve.svg. The source path, SHA-256 and MIT notice are embedded in NexFuxa_GateValveSymbol.svg. The original gate path is preserved without the library script. The plain gate omits Valve25's cylinder and the ball valve's additional equipment features.
+
+Use only where Extend means open and Retract means close. Use Valve 1.0.0 Full, select the Prefix, save the top-level View and open it in Runtime. Operation shows feedback separately from commands. Confirm each request against the displayed Prefix. Configuration stays read-only.
+
+The gate-v1 control extension requires the saved object reference, existing project and Tag permissions, a connected ADS device, valid recent BOOL samples (under four seconds), a write member and a cleared command bit. Open/close also require Sts.IsManualMode. Reset is independent of that bit. The server requests TRUE once for Cmd.Extend, Cmd.Retract or Cmd.Reset. PLC logic owns interlocks and clearing. LifetimeReset is excluded. A write response does not confirm motion. Check actual feedback after any unknown result. No automatic retry or Restore. With Runtime security disabled, any connected user with access to the saved control can request these operations. Use only on a trusted, isolated network.

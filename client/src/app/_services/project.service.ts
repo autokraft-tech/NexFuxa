@@ -18,6 +18,7 @@ import { ResourceStorageService } from './rcgi/resource-storage.service';
 import { ResDemoService } from './rcgi/resdemo.service';
 import { ResClientService } from './rcgi/resclient.service';
 import { ResWebApiService } from './rcgi/reswebapi.service';
+import { previewImport } from '../nexfuxa/object-binding';
 import { AppService } from './app.service';
 import { Utils } from '../_helpers/utils';
 
@@ -206,6 +207,21 @@ export class ProjectService {
         }
         let blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
         FileSaver.saveAs(blob, filename);
+    }
+
+    importObjects(devices: Device[]) {
+        try {
+            if (this.storage !== this.resewbApiService) throw Error('Object import requires Runtime server');
+            devices = devices.filter(d => d?.type !== DeviceType.FuxaServer);
+            const {summary} = previewImport(Object.values(this.getDevices()), devices);
+            if (!window.confirm('Import devices?\n' + summary)) return;
+            this.storage.setServerProjectData(ProjectDataCmdType.ImportObjects, devices, this.projectData).subscribe({
+                next: () => this.onRefreshProject(),
+                error: err => window.alert(err.error?.message || err.message)
+            });
+        } catch (err) {
+            window.alert(err.message);
+        }
     }
 
     importDevices(devices: Device[]) {

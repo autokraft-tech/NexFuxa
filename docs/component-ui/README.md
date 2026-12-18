@@ -41,18 +41,17 @@
 
 ## 实施边界与路线
 
-当前运行时已实现只读 Valve Symbol：有限状态 reducer、许可几何、三布局、Label/Description/方向、Prefix/Inherit 只读绑定和实例清理。使用入口与资产说明见[Valve guide](https://github.com/autokraft-tech/NexFuxa/blob/nexfuxa/custom/widgets/valves/README.md#nexfuxa-valve-symbol)。这不表示新 native Faceplate、命令、配置写入或报警 adapter 已实现；旧六BOOL Widget仍保持原契约。
+视觉和状态规范继续使用 v1.0。对象交付使用 Object Binding v2。Engineering 将模型版本、实例 ID、Prefix、设备 ID、组件类型和成员到 Tag ID 的映射放在设备的 `nexfuxa.instances` 中。导入流程见[运行边界](../UPSTREAM_CHANGES.md)，资源选择见[Valve 指南](../../custom/widgets/valves/README.md)。
 
-| 能力 | 当前实现边界 | 验证/后续依据 |
+| 入口 | 绑定与操作 | 验证 |
 | --- | --- | --- |
-| 冻结设计、类型、Tokens、模板与Skill | 已归档，语义保持v1.0 / 1.0.0 | 本目录权威文件 |
-| 只读Valve Symbol | 已实现有限状态、三布局、许可几何、动画/质量及实例清理 | `client/test/valve-symbol.test.cjs`、`client/test/valve-symbol-e2e.py`；CONTRACT §12、SYMBOL |
-| 既有Faceplate Prefix继承与多实例 | 已实现旧Widget只读继承、Dialog/Card隔离和owner清理 | `client/test/faceplate-binding.test.cjs`、`client/test/faceplate-e2e.py`；不等于新native Faceplate |
-| Native Faceplate状态页 | 尚未实现Operation/Configuration壳层与共享snapshot接入 | FACEPLATE、CONTRACT §12 |
-| 新Component写入 | 尚未实现保存目标解析、权限/结果回调、一次性Cmd Restore出口过滤与配置保存 | CONTRACT §6/§10/§12；不得由只读运行时推断可写 |
-| 第二Component与生成、完整报警adapter | 后续独立工作；须真实模型与明确版本变更 | 不虚构Motor/Analog字段或报警能力 |
+| 旧 Widget | 保留 Manual 和只读 Prefix/Inherit。已有 Symbol 仅在六路反馈唯一匹配时提供迁移预览 | `client/test/faceplate-e2e.py` |
+| Valve Symbol | 通过 Prefix 选择实例，保存 schemaVersion 和 instanceId。运行时打开只读 Faceplate | `client/test/object-binding-e2e.py` |
+| Gate Valve | 同一对象引用，使用 01 号普通闸阀。已保存的顶层控件显式启用 gate-v1，Extend 为开、Retract 为关，Reset 独立 | `client/test/valve-object.test.cjs`、`server/test/objectBinding.test.js` |
 
-后续实现须按原Git workflow独立测试/评审。现有回归覆盖只读Symbol状态、浏览器、实例关闭/重连及保存重载；它们不证明真实PLC通信、工业屏幕/触摸验收或未实现的写入链已经通过。现场命令帧、旧TRUE不恢复、权限/驱动失败及新Contract完整持久化仍需对应实现和验证。临时测试执行结果放在忽略的`_reports/`或PR中，不沉淀为本目录阶段报告。
+Operation、Configuration 和 Diagnostics 共享所属实例的只读反馈。窗口独立切页和关闭，View 销毁时释放订阅。重复心跳不清空反馈。设备失联或引用无效时不得沿用旧值。配置写入、LifetimeReset 和完整报警适配仍未开放。
+
+gate-v1 通过专用事件提交操作，服务端复核已保存来源、对象、权限和 ADS 实时样本。单次写入返回只代表请求结果，动作以 PLC 反馈为准。现场联锁、权限配置和动作方向需按设备验收。模拟测试不能证明现场动作安全。
 
 ## 规范变更
 

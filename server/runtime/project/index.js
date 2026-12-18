@@ -201,6 +201,9 @@ function load() {
  * @param {*} data
  */
 function setProjectData(cmd, value) {
+    if (cmd === ProjectDataCmdType.ImportObjects) {
+        return require('../../nexfuxa/import').applyDevices(data.devices, value, prjstorage);
+    }
     return new Promise(function (resolve, reject) {
         try {
             var toremove = false;
@@ -1328,6 +1331,7 @@ function _mergeDefaultConfig() {
 }
 
 const ProjectDataCmdType = {
+    ImportObjects: 'import-objects',
     SetDevice: 'set-device',
     DelDevice: 'del-device',
     SetView: 'set-view',

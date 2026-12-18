@@ -193,6 +193,10 @@ export class DeviceComponent implements OnInit, OnDestroy {
                 // CSV
                 devices = DevicesUtils.csvToDevices(reader.result.toString(), this.projectService.getScripts());
             }
+            if (Array.isArray(devices) && devices.some(device => device?.nexfuxa !== undefined)) {
+                if (isTemplate) return alert('Use Import Devices to preserve object IDs');
+                return this.projectService.importObjects(devices);
+            }
             //generate new id and filte fuxa
             let importDev = [];
             if(isTemplate) {

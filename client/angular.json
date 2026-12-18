@@ -21,6 +21,8 @@
             "tsConfig": "src/tsconfig.app.json",
             "assets": [
               "src/assets",
+              { "glob": "NexFuxa_ValveSymbol.svg", "input": "../custom/widgets/valves", "output": "assets/nexfuxa" },
+              { "glob": "NexFuxa_GateValveSymbol.svg", "input": "../custom/widgets/valves", "output": "assets/nexfuxa" },
               "src/favicon.ico"
             ],
             "styles": [

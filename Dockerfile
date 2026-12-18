@@ -4,6 +4,8 @@ WORKDIR /usr/src/app/client
 COPY client/package*.json ./
 RUN npm install --no-audit --no-fund
 COPY client/ ./
+COPY custom/widgets/valves/NexFuxa_ValveSymbol.svg ../custom/widgets/valves/
+COPY custom/widgets/valves/NexFuxa_GateValveSymbol.svg ../custom/widgets/valves/
 RUN npm run build -- --configuration production
 
 # --- STAGE 2: Server & Native Dependencies Builder ---
@@ -49,6 +51,7 @@ RUN if [ "$INSTALL_ODBC" = "true" ]; then \
 # 3. Copy server source, build, then cleanup
 WORKDIR /usr/src/app/FUXA/server
 COPY server/ ./
+COPY client/src/app/nexfuxa/object-binding.ts ../client/src/app/nexfuxa/
 RUN rm -rf test
 RUN npm run build
 

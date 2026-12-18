@@ -32,12 +32,16 @@ export function valveSymbol(svg: SVGSVGElement, property: any) {
     const angle = [90,180,270].includes(metadata.direction) ? metadata.direction : 0;
     const label = metadata.label || property.varsToBind.find(v => v.originalName === '_ps_label')?.variableValue || 'Valve';
     const font = spec.tokens.font;
-    set(svg,{viewBox:layout.viewBox.join(' '),width:'100%',height:'100%',tabindex:0,role:'button',
+    // The editor's image group carries its own background fill, often white.
+    set(svg,{fill:spec.tokens.color.text,viewBox:layout.viewBox.join(' '),width:'100%',height:'100%',tabindex:0,role:'button',
         'aria-label':label,'font-family':font.family,'font-size':font.label});
     box(part('hit'),layout.viewBox);
     box(part('fault'),layout.alarmBox);
     const geometry = part('geometry');
-    set(geometry,{transform:'translate('+(x+w/2)+' '+(y+h/2)+') rotate('+angle+') scale('+Math.min(w,h)/101+') translate(-50 -50)'});
+    const band = part('statusBand');
+    const scale = band ? (angle % 180 ? Math.min(h/101,w/61) : Math.min(w/101,h/61)) : Math.min(w,h)/101;
+    set(geometry,{transform:'translate('+(x+w/2)+' '+(y+h/2)+') rotate('+angle+') scale('+scale+') translate('+(band ? '-50.5 -30.5' : '-50 -50')+')'});
+    if (band) box(band,layout.statusBox);
     const center = (el: Element, [left,top,bw,bh]:number[]) =>
         set(el,{x:left+bw/2,y:top+bh/2+5,'text-anchor':'middle'});
     center(part('status'),layout.statusBox);
@@ -77,6 +81,14 @@ export function valveSymbol(svg: SVGSVGElement, property: any) {
             const display = spec.stateDisplay[state.primary];
             const color = spec.tokens.color;
             part('status').textContent = layout.statusText === 'short' ? display.shortText : display.text;
+            if (band) {
+                const active = state.primary === 'EXTENDED';
+                set(band,{fill:active ? color.live : color.surfaceInset});
+                set(part('status'),{fill:active ? color.surface : color.text});
+                if (state.primary === 'EXTENDED' || state.primary === 'RETRACTED') {
+                    part('status').textContent = active ? 'OPEN' : 'CLOSED';
+                }
+            }
             part('title').textContent = [label,metadata.description,state.primary,state.faceplateControlLabel].filter(Boolean).join(' · ');
             icons.textContent = (state.quality === 'partial' ? 'DATA ?  ' : '') + state.symbolControlLabel;
             geometry.querySelectorAll('[fill]:not([fill="none"])').forEach(el=>set(el,{fill:color[display.fillToken]}));

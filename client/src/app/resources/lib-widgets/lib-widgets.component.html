@@ -1,3 +1,5 @@
+<button mat-button (click)="onSelect('assets/nexfuxa/NexFuxa_ValveSymbol.svg')">Valve Symbol</button>
+<button mat-button (click)="onSelect('assets/nexfuxa/NexFuxa_GateValveSymbol.svg')">Gate Valve · 开关阀</button>
 <mat-accordion multi="true">
     <mat-expansion-panel *ngFor="let grpWidgets of resourceWidgets$ | async"
                          [expanded]="expandedGroups[grpWidgets.name]"

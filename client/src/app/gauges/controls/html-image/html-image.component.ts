@@ -86,12 +86,12 @@ export class HtmlImageComponent extends GaugeBaseComponent {
                         svgImageContainer.appendChild(svgElement);
                         gaugeSettings.property = <WidgetProperty>{
                             ...gaugeSettings.property,
-                            ...profile(svgElement),
                             type: HtmlImageComponent.propertyWidgetType,
                             svgGuid: svgGuid,
                             svgContent: svgImageContainer.innerHTML,
                             scriptContent: { moduleId: moduleId, content: widgetResult?.content },
-                            varsToBind: Utils.mergeArray([widgetResult?.vars, gaugeSettings.property.varsToBind], 'originalName')
+                            varsToBind: Utils.mergeArray([widgetResult?.vars, gaugeSettings.property.varsToBind], 'originalName'),
+                            ...profile(svgElement)
                         };
                     } else {
                         svgImageContainer.appendChild(svgElement);

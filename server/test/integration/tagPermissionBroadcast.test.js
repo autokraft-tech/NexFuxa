@@ -55,6 +55,7 @@ const USER_ROLES = { user1: ['r-view'], user2: ['r-op'] };
 function registerRuntime(io, log, settings) {
     const init = () => Promise.resolve();
     const dependencies = {
+        '../nexfuxa/valve-command': require('../../nexfuxa/valve-command'),
         bluebird: require('bluebird'), './events': Events, './utils': utils,
         path, jsonwebtoken: jwt, './localization': { init },
         './storage/daqstorage': {

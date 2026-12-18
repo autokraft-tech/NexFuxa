@@ -53,6 +53,7 @@ export class ProjectData {
 
 export enum ProjectDataCmdType {
     SetDevice = 'set-device',
+    ImportObjects = 'import-objects',
     DelDevice = 'del-device',
     SetView = 'set-view',
     DelView = 'del-view',

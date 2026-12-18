@@ -6,7 +6,7 @@
   "scripts": {
     "test": "mocha --recursive --ignore 'test/.simulator/**' --timeout 10000",
     "start": "node main.js",
-    "build": "tsc"
+    "build": "tsc && tsc ../client/src/app/nexfuxa/object-binding.ts --target es2020 --module commonjs --skipLibCheck --outDir dist/nexfuxa"
   },
   "author": "frangoteam <info@frangoteam.org>",
   "license": "MIT",

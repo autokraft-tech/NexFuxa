@@ -20,6 +20,12 @@ function ADSclient(_data, _logger, _events, _runtime) {
     var varsValue = {};                 // Tags to send to frontend { id, type, value }
     var overloading = 0;                // Overloading counter to mange the break connection
     var lastTimestampValue;             // Last Timestamp of asked values
+    const valveSamples = new Map();
+    this.freshValveSample = id => Date.now() - valveSamples.get(id) < 4000;
+    this.writeValveOnce = async id => {
+        if (!client?.connection.connected || !this.freshValveSample(id)) throw Error('ADS unavailable');
+        await client.writeValue(data.tags[id].address, true);
+    };
     var topicsMap = {};                 // Map the topic subscribed, to check by on.message
 
     /**
@@ -107,11 +113,16 @@ function ADSclient(_data, _logger, _events, _runtime) {
                             logger.info(`'${data.name}' client connected ${connectionInfo.targetAmsNetId}`, false);
                         });
                         client.on("disconnect", function (connectionLost) {
+                            if (data.nexfuxa) {
+                                _emitStatus('connect-off');
+                                _clearVarsValue();
+                            }
                             connected = false;
                             logger.warn(`'${data.name}' client disconnect, got signal ${data.property.address}: ${connectionLost}`, true);
                         });
                         client.on("reconnect", function () {
                             connected = true;
+                            if (data.nexfuxa) _emitStatus('connect-ok');
                             logger.warn(`'${data.name}' client reconnecting ... ${data.property.address}`, true);
                         });
                         client.on("ads-client-error", function (err) {
@@ -229,6 +240,7 @@ function ADSclient(_data, _logger, _events, _runtime) {
      * Load Tags attribute to read with polling
      */
     this.load = function (_data) {
+        valveSamples.clear();
         varsValue = {};
         data = JSON.parse(JSON.stringify(_data));
         try {
@@ -349,6 +361,8 @@ function ADSclient(_data, _logger, _events, _runtime) {
                 var id = topicsMap[sub.symbol.name][i].id;
                 var oldvalue = data.tags[id].rawValue;
                 data.tags[id].rawValue = receivedData.value;
+                if (data.nexfuxa && typeof receivedData.value === 'boolean') valveSamples.set(id, Date.now());
+                else valveSamples.delete(id);
                 data.tags[id].timestamp = receivedData.timestamp.getTime();
                 data.tags[id].changed = oldvalue !== receivedData.value;
             }
@@ -375,7 +389,9 @@ function ADSclient(_data, _logger, _events, _runtime) {
      * Clear local Topics value by set all to null
      */
     var _clearVarsValue = function () {
+        valveSamples.clear();
         for (var id in varsValue) {
+            if (data.nexfuxa) varsValue[id].rawValue = null;
             varsValue[id].value = null;
         }
         _emitValues(varsValue);
