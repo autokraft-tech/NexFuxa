@@ -43,17 +43,23 @@ export function listObjects(devices: any[]): ObjectInstance[] {
 }
 
 const key = (s: string) => typeof s === 'string' ? s.trim().toLowerCase() : '';
+const instanceFields = new Set(['instanceId', 'prefix', 'deviceId', 'modelId', 'modelVersion',
+    'symbolType', 'faceplateType', 'label', 'description', 'members']);
 
 export function objectIndex(devices: any[]) {
     const ids = new Map<string, ObjectInstance>();
     const prefixes = new Map<string, ObjectInstance>();
     const owners = new Map<ObjectInstance, any>();
+    const targets = new Map<string, ObjectInstance>();
     for (const device of devices) {
         for (const instance of listObjects([device])) {
             const prefix = key(instance.prefix);
             ids.set(instance.instanceId, ids.has(instance.instanceId) ? null : instance);
             prefixes.set(prefix, prefixes.has(prefix) ? null : instance);
             owners.set(instance, device);
+            for (const member of Object.values(instance.members || {})) {
+                if (member?.tagId) targets.set(member.tagId, targets.has(member.tagId) ? null : instance);
+            }
         }
     }
 
@@ -66,30 +72,31 @@ export function objectIndex(devices: any[]) {
         }
         const device = owners.get(instance);
         if (!key(instance.label) || typeof instance.description !== 'string' ||
+            Object.keys(instance).some(field => !instanceFields.has(field)) ||
             Object.values(instance).some(v => typeof v === 'string' && v.length > 256)) {
             return {error: 'Invalid object metadata'};
         }
         if (!device.id || device.id !== instance.deviceId || devices.filter(d => d.id === device.id).length !== 1) {
             return {error: 'Missing or ambiguous Device'};
         }
-        if (device.nexfuxa.schemaVersion !== 2 || instance.modelId !== 'Valve' || instance.modelVersion !== '1.0.0') {
+        if (device.nexfuxa.schemaVersion !== 2 || Object.keys(device.nexfuxa).some(k => !['schemaVersion', 'instances'].includes(k)) ||
+            instance.modelId !== 'Valve' || instance.modelVersion !== '1.0.0') {
             return {error: 'Incompatible model or version'};
         }
         if (instance.symbolType !== 'ValveSymbol' || instance.faceplateType !== 'ValveFaceplate') {
             return {error: 'Unsupported Symbol or Faceplate'};
         }
         const tags: Record<string, string> = {};
-        const seen = new Set<string>();
         let base: string;
         for (const path of new Set([...Object.keys(inputs), ...Object.keys(instance.members || {})])) {
             const member = instance.members?.[path];
             if (!member?.tagId) return {error: 'Missing member ' + path};
             const id = member.tagId;
             const tag = device.tags?.[id];
-            if (!key(id) || tag?.id !== id || seen.has(id) || devices.some(d => d !== device && d.tags?.[id])) {
+            if (!key(id) || id.length > 256 || Object.keys(member).some(k => !['tagId', 'dataType', 'access'].includes(k)) ||
+                tag?.id !== id || targets.get(id) !== instance || devices.some(d => d !== device && d.tags?.[id])) {
                 return {error: 'Missing or ambiguous Tag ' + path};
             }
-            seen.add(id);
             if (device.type === 'ADSclient') {
                 const address = String(tag.address || '').toLowerCase();
                 const suffix = '.' + path.toLowerCase();
@@ -99,9 +106,9 @@ export function objectIndex(devices: any[]) {
                 }
                 base = root;
             }
-            const type = inputs[path] ? 'BOOL' : optional[path];
+            const type = Object.prototype.hasOwnProperty.call(inputs, path) ? 'BOOL' : optional[path];
             const actual = String(tag.type).toUpperCase();
-            if (!type || member.dataType !== type || !(actual === type || actual === (type === 'BOOL' ? 'BOOLEAN' : 'NUMBER'))) {
+            if (typeof type !== 'string' || member.dataType !== type || !(actual === type || actual === (type === 'BOOL' ? 'BOOLEAN' : 'NUMBER'))) {
                 return {error: 'Type Mismatch ' + path};
             }
             if (member.access !== (path.startsWith('Cmd.') ? 'write' : 'read') || tag.daq?.restored || tag.restore) {
@@ -152,7 +159,6 @@ export function previewImport(current: any[], incoming: any[]) {
     const resolve = objectIndex(devices);
     const names = new Set<string>();
     const tagIds = new Set<string>();
-    const targets = new Set<string>();
     for (const device of devices) {
         if (names.has(device.name)) throw Error('Duplicate Device ' + device.name);
         names.add(device.name);
@@ -169,10 +175,6 @@ export function previewImport(current: any[], incoming: any[]) {
         for (const instance of device.nexfuxa?.instances || []) {
             const result = resolve({instanceId: instance?.instanceId});
             if (result.error || result.instance !== instance) throw Error(instance?.prefix + ': ' + (result.error || 'Invalid instance'));
-            for (const member of Object.values<any>(instance.members)) {
-                if (targets.has(member.tagId)) throw Error('Shared instance Tag ' + member.tagId);
-                targets.add(member.tagId);
-            }
         }
     }
     return {changed, summary: summary.join('\n')};
