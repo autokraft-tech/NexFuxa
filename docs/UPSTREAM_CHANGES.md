@@ -32,6 +32,10 @@
 | `client/src/app/device/device.component.ts` | 导入入口 | 区分 V2 清单和普通设备，拒绝模板重建 ID | 模板会重建引用 | 原生导入识别对象引用 |
 | `server/runtime/project/index.js` | 工程存储 | 路由到对象导入适配器，事务完成后更新内存 | 原生单项先修改内存 | 原生批量操作提供提交后发布 |
 | `server/package.json` | 服务构建 | 编译与客户端共用的对象解析器 | 服务端 tsc 默认仅包含 server | 原生跨端共享契约包 |
+| `server/test/authorization/daqResponseScope.test.js` | 历史查询隔离回归 | 注入实际阀门 Socket 处理模块 | 测试 VM 只允许显式依赖 | 原生测试提供统一 Socket 扩展加载机制 |
+| `server/test/integration/daqSocketSessions.test.js` | 历史查询会话回归 | 注入实际阀门 Socket 处理模块 | 测试 VM 只允许显式依赖 | 原生测试提供统一 Socket 扩展加载机制 |
+| `server/test/integration/deviceTagsSubscribe.test.js` | 设备订阅回归 | 注入实际阀门 Socket 处理模块 | 测试 VM 只允许显式依赖 | 原生测试提供统一 Socket 扩展加载机制 |
+| `server/test/integration/tagPermissionBroadcast.test.js` | 权限广播回归 | 注入实际阀门 Socket 处理模块 | 测试 VM 只允许显式依赖 | 原生测试提供统一 Socket 扩展加载机制 |
 | `server/runtime/devices/device.js` | ADS 恢复 | 写出历史值前调用 canRestore 校验当前 Tag 和命令地址 | 原生恢复路径直接使用历史记录，可能包含已禁用恢复的值 | 原生恢复逻辑执行等效校验并排除受保护命令 |
 | `client/angular.json` | 前端构建 | 将两种 Valve Symbol SVG 输出至 assets/nexfuxa | Angular 支持 assets 映射，默认输入不含仓库级 Widget 目录 | 默认资源机制可发布同一授权资产并保持访问路径 |
 | `Dockerfile` | 镜像构建 | 在客户端构建阶段复制两种 Valve Symbol SVG，供 Angular 读取 | 默认仅复制客户端目录，缺少上述 assets 映射的外部输入 | 镜像构建阶段可直接获取所需 Widget 资源 |

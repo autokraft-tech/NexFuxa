@@ -28,6 +28,7 @@ function createRuntime(getNodeValues) {
         }
     };
     const dependencies = {
+        '../nexfuxa/valve-command': require('../../nexfuxa/valve-command'),
         bluebird: Promise,
         './events': Events,
         './utils': utils,

@@ -45,6 +45,7 @@ function loadBrowserClient() {
 function registerRuntime(io, getNodeValues) {
     const init = () => Promise.resolve();
     const dependencies = {
+        '../nexfuxa/valve-command': require('../../nexfuxa/valve-command'),
         bluebird: require('bluebird'), './events': Events, './utils': utils,
         path, jsonwebtoken: jwt, './localization': { init },
         './storage/daqstorage': { init, getNodeValues }
