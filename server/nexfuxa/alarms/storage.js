@@ -65,4 +65,34 @@ async function save(run, all, changes, source, through) {
     }
 }
 
-module.exports = { migrate, save };
+// Adapt the public storage methods together so native reads never see half a
+// provider transaction and native writes cannot begin a nested transaction.
+function attach(native, database, run, ensureColumn) {
+    let pending = Promise.resolve();
+    const all = (sql, params) => new Promise((resolve, reject) => {
+        database().all(sql, params, (err, rows) => err ? reject(err) : resolve(rows));
+    });
+    const operations = {
+        ...native,
+        async init(...args) {
+            await native.close();
+            const existed = await native.init(...args);
+            await migrate(ensureColumn, run);
+            return existed;
+        },
+        saveProvider: (...args) => save(run, all, ...args),
+        providerProgress: async source =>
+            (await all('SELECT through FROM alarm_provider_sync WHERE source=?', [source]))[0]?.through
+    };
+    const storage = {};
+    for (const [name, operation] of Object.entries(operations)) {
+        storage[name] = (...args) => {
+            const result = pending.then(() => operation(...args));
+            pending = result.catch(() => {});
+            return result;
+        };
+    }
+    return storage;
+}
+
+module.exports = { attach };

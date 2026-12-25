@@ -10,22 +10,6 @@ const path = require('path');
 var sqlite3 = require('sqlite3').verbose();
 const external = require('../../nexfuxa/alarms/storage');
 
-// Keep other reads and writes outside both native and provider transactions.
-let pending = Promise.resolve();
-function serialized(operation) {
-    return (...args) => {
-        const result = pending.then(() => operation(...args));
-        pending = result.catch(() => {});
-        return result;
-    };
-}
-
-function _all(sql, params) {
-    return new Promise((resolve, reject) => {
-        db_alarms.all(sql, params, (err, rows) => err ? reject(err) : resolve(rows));
-    });
-}
-
 var settings        // Application settings
 var logger;         // Application logger
 var db_alarms;      // Database of alarms
@@ -51,7 +35,7 @@ function init(_settings, _log) {
     settings = _settings;
     logger = _log;
 
-    return close().then(_bind);
+    return _bind();
 }
 
 /**
@@ -77,7 +61,7 @@ function _bind() {
                 logger.error('alarmsstorage.failed-to-bind: ' + err);
                 reject();
             } else {
-                _ensureColumn('chronicle', 'value', 'TEXT').then(() => external.migrate(_ensureColumn, _run)).then(() => {
+                _ensureColumn('chronicle', 'value', 'TEXT').then(() => {
                     resolve(dbfileExist);
                 }).catch(reject);
             }
@@ -253,16 +237,13 @@ function close() {
     });
 }
 
-module.exports = {
-    init: serialized(init),
-    close: serialized(close),
-    getAlarms: serialized(getAlarms),
-    getAlarmsHistory: serialized(getAlarmsHistory),
-    setAlarms: serialized(setAlarms),
-    clearAlarms: serialized(clearAlarms),
-    clearAlarmsHistory: serialized(clearAlarmsHistory),
-    removeAlarm: serialized(removeAlarm),
-    saveProvider: serialized((...args) => external.save(_run, _all, ...args)),
-    providerProgress: serialized(async source =>
-        (await _all('SELECT through FROM alarm_provider_sync WHERE source=?', [source]))[0]?.through)
-};
+module.exports = external.attach({
+    init: init,
+    close: close,
+    getAlarms: getAlarms,
+    getAlarmsHistory: getAlarmsHistory,
+    setAlarms: setAlarms,
+    clearAlarms: clearAlarms,
+    clearAlarmsHistory: clearAlarmsHistory,
+    removeAlarm: removeAlarm
+}, () => db_alarms, _run, _ensureColumn);
