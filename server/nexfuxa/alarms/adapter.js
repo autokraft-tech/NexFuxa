@@ -1,0 +1,186 @@
+'use strict';
+
+const { createHash } = require('node:crypto');
+const Registry = require('./registry');
+const severity = { Critical: 'highhigh', Error: 'high', Warning: 'low', Info: 'info', Verbose: 'info' };
+const key = parts => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+
+function normalize(config, event, mode) {
+    const { raisedAt, clearedAt, confirmedAt, externalOccurrenceId, text } = event;
+    if (!Number.isSafeInteger(raisedAt) || raisedAt < 0 || !externalOccurrenceId || typeof text !== 'string' ||
+        [clearedAt, confirmedAt].some(t => t != null && (!Number.isSafeInteger(t) || t < 0))) {
+        throw new Error('Invalid alarm identity, text or timestamp');
+    }
+    const type = config.severityMap?.[event.severity] || severity[event.severity] || 'info';
+    if (!Object.values(severity).includes(type)) throw new Error('Invalid native priority');
+    const definition = key([config.source, event.eventClass, event.eventId, event.sourceGuid,
+        event.sourceId, event.source, event.externalAlarmId]);
+    const name = 'external-' + key([definition, externalOccurrenceId, raisedAt]) + '^~^' + type;
+    const message = event.kind === 'message';
+    return {
+        name, type, definition, source: config.source, id: config.id, occurrence: externalOccurrenceId,
+        permission: config.permission, permissionRoles: config.permissionRoles,
+        color: config.color, bkcolor: config.bkcolor, group: config.group || config.id,
+        text, value: event.formatted ? null : event.value, ontime: raisedAt, offtime: message ? raisedAt : clearedAt || 0,
+        acktime: confirmedAt || 0, userack: confirmedAt ? event.acknowledgedBy || 'external' : '',
+        version: event.updatedAt || Math.max(raisedAt, clearedAt || 0, confirmedAt || 0),
+        message, requiresConfirmation: !message && !!event.requiresConfirmation,
+        historical: mode === 'history', metadata: event
+    };
+}
+
+class AlarmAdapter {
+    constructor(runtime, storage, notify) {
+        this.runtime = runtime;
+        this.storage = storage;
+        this.notify = notify;
+        this.active = new Map();
+        this.configs = new Map();
+        this.fresh = new Set();
+        this.registry = new Registry(this.consume.bind(this), runtime.logger, (config, online) => {
+            if (this.configs.get(config.id) !== config) return;
+            let affected = false;
+            for (const row of this.active.values()) {
+                if (row.id !== config.id) continue;
+                affected = true;
+                if (!online) this.fresh.delete(row.name);
+            }
+            if (affected) this.notify();
+        });
+        this.lifecycle = Promise.resolve();
+    }
+
+    reload(devices) {
+        this.configs.clear();
+        this.active.clear();
+        this.fresh.clear();
+        const generation = this.generation = {};
+        const stopped = this.registry.stopAll();
+        this.lifecycle = this.lifecycle.catch(() => {}).then(async () => {
+            await stopped;
+            if (!devices || generation !== this.generation) return;
+            for (const [deviceId, device] of Object.entries(devices)) {
+                const options = device.property?.alarmProvider;
+                if (!options?.enabled || device.enabled === false) continue;
+                const address = device.property.address?.split(':')[0];
+                const config = { ...options, deviceId, address, id: options.id || deviceId };
+                config.source = key([config.type, config.id, deviceId, address]);
+                if (this.configs.has(config.id)) {
+                    this.runtime.logger.warn('Duplicate alarm provider instance ' + config.id);
+                    continue;
+                }
+                this.configs.set(config.id, config);
+            }
+            if (!this.configs.size) return;
+            const current = await this.storage.getAlarms();
+            if (generation !== this.generation) return;
+            for (const item of current) {
+                if (!item.provider) continue;
+                const row = JSON.parse(item.provider);
+                if (this.configs.get(row.id)?.source === row.source) this.active.set(row.name, row);
+            }
+            for (const config of this.configs.values()) {
+                try {
+                    config.through = await this.storage.providerProgress(config.source);
+                    if (generation !== this.generation) return;
+                    this.registry.start(config);
+                } catch (error) {
+                    this.runtime.logger.warn('Alarm provider unavailable: ' + error.message);
+                }
+            }
+        });
+        return this.lifecycle;
+    }
+
+    async consume(config, events, mode) {
+        for (let i = 0; i < events.length; i += 256) {
+            if (this.configs.get(config.id) !== config) return;
+            const changes = [];
+            for (const event of events.slice(i, i + 256)) {
+                try { changes.push(normalize(config, event, mode)); }
+                catch (error) { this.runtime.logger.warn('Alarm rejected: ' + error.message); }
+            }
+            if (!changes.length) continue;
+            const through = mode === 'history' ? Math.max(...changes.map(row => row.ontime)) : null;
+            const rows = await this.storage.saveProvider(changes, config.source, through);
+            if (this.configs.get(config.id) !== config) return;
+            if (through) config.through = Math.max(config.through || 0, through);
+            let changed = false;
+            for (const row of rows) {
+                const old = this.active.get(row.name);
+                if (!old && (row.historical || !row.active)) continue;
+                if (row.active) {
+                    this.active.set(row.name, row);
+                    if (!row.historical) this.fresh.add(row.name);
+                } else {
+                    this.active.delete(row.name);
+                    this.fresh.delete(row.name);
+                }
+                changed ||= !old || old.status !== row.status || old.text !== row.text || old.acktime !== row.acktime;
+            }
+            if (changed && mode === 'live' && this.registry.getConnectionStatus(config.id) === 'online') this.notify();
+        }
+    }
+
+    access(row, permission) {
+        const config = this.configs.get(row.id);
+        const context = config?.source === row.source ? config : row;
+        const { settings } = this.runtime;
+        if (settings.secureEnabled && context[settings.userRole ? 'permissionRoles' : 'permission'] == null) {
+            return { show: permission === -1 || permission === 255, enabled: false };
+        }
+        return this.runtime.checkPermission(permission, context);
+    }
+
+    visible(item, permission) {
+        const row = this.active.get(item.nametype);
+        return !!row && this.access(row, permission).show;
+    }
+
+    values(filter, permission, matches) {
+        const result = [];
+        if (filter?.tagIds?.length) return result;
+        for (const row of this.active.values()) {
+            const { name, type, text, group, ontime, offtime, acktime, status, bkcolor, color, value } = row;
+            const rights = this.access(row, permission);
+            if (!rights.show || !matches(type, text, group, null, filter)) continue;
+            const online = this.fresh.has(name) && this.registry.getConnectionStatus(row.id) === 'online';
+            const toack = !row.requiresConfirmation ? -1 : Number(!!(online && !acktime && rights.enabled &&
+                this.configs.get(row.id)?.confirmation));
+            result.push({ name, type, text, group, ontime, offtime, acktime, status, bkcolor, color, value, toack,
+                quality: online ? 'good' : 'stale' });
+        }
+        return result;
+    }
+
+    async acknowledge(name, user, permission) {
+        const selected = name === null ? [...this.active.values()] : [this.active.get(name)].filter(Boolean);
+        let count = 0;
+        const failures = [];
+        for (const row of selected) {
+            const rights = this.access(row, permission);
+            if (!rights.show || !rights.enabled) {
+                if (name !== null) throw { code: 401, message: 'Unauthorized!' };
+                continue;
+            }
+            const config = this.configs.get(row.id);
+            if (!row.requiresConfirmation || row.acktime || !config?.confirmation) continue;
+            try {
+                if (this.active.get(row.name) !== row || !this.fresh.has(row.name)) throw new Error('Occurrence changed');
+                const result = await this.registry.acknowledge(row.id, row.occurrence, user);
+                if (!result?.confirmedAt || normalize(config, result, 'live').name !== row.name) {
+                    throw new Error('Confirmation not verified');
+                }
+                await this.consume(config, [result], 'live');
+                count++;
+            } catch (error) {
+                failures.push(row.name);
+                this.runtime.logger.warn('Alarm confirmation failed: ' + error.message);
+            }
+        }
+        if (failures.length) throw { code: 409, message: 'Confirmation failed: ' + failures.join(', ') };
+        return count > 0;
+    }
+}
+
+module.exports = AlarmAdapter;

@@ -5,6 +5,7 @@
 'use strict';
 
 const alarmstorage = require('./alarmstorage');
+const AlarmAdapter = require('../../nexfuxa/alarms/adapter');
 var utils = require('./../utils');
 
 var ALARMS_CHECK_STATUS_INTERVAL = 1000;
@@ -25,6 +26,8 @@ function AlarmsManager(_runtime) {
     var status = AlarmsStatusEnum.INIT; // Current status (StateMachine)
     var clearAlarms = false;            // Flag to clear current alarms from DB
     var actionsProperty = {};           // Actions property list, key = alarm name + ^~^ + type
+    const external = new AlarmAdapter(runtime, alarmstorage, () => _emitAlarmsChanged());
+    this.providers = external.registry;
 
 
     /**
@@ -54,7 +57,7 @@ function AlarmsManager(_runtime) {
                 status = AlarmsStatusEnum.INIT;
                 working = false;
             }
-            resolve();
+            resolve(external.reload(null));
         });
     }
 
@@ -123,7 +126,7 @@ function AlarmsManager(_runtime) {
                 }
             });
         });
-        return result;
+        return result.concat(external.values(filter, permission, _filterAlarm));
     }
 
     this.getAlarmsString = function (type) {
@@ -136,6 +139,9 @@ function AlarmsManager(_runtime) {
                 }
             });
         });
+        for (const item of external.values({ priority: [type] }, -1, _filterAlarm)) {
+            result += `${new Date(item.ontime).toLocaleString()} - ${type} - ${item.text} - ${item.status} - ${item.group}\n`;
+        }
         return result;
     }
 
@@ -158,7 +164,12 @@ function AlarmsManager(_runtime) {
                     alr.value = result[i].value;
                     if (alr.ontime || alr.ontime === 0) {
                         var alrPermission = { show: true, enabled: true };
-                        if (alarmsProperty[alr.name]) {
+                        if (result[i].provider) {
+                            const row = JSON.parse(result[i].provider);
+                            alrPermission = external.access(row, permission);
+                            alr.color = row.color;
+                            alr.bkcolor = row.bkcolor;
+                        } else if (alarmsProperty[alr.name]) {
                             alrPermission = runtime.checkPermission(permission, alarmsProperty[alr.name].property);
                         }
                         if (alrPermission.show) {
@@ -223,7 +234,7 @@ function AlarmsManager(_runtime) {
                     resolve(false);
                 }
             }
-        });
+        }).then(async changed => (await external.acknowledge(alarmName, userId, permission)) || changed);
     }
 
     this.clearAlarms = function (all) {
@@ -275,7 +286,7 @@ function AlarmsManager(_runtime) {
         } else if (status === AlarmsStatusEnum.LOAD) {
             if (_checkWorking(true)) {
                 _loadProperty().then(function () {
-                    _loadAlarms().then(function () {
+                    _loadAlarms().then(() => external.reload(runtime.project.getDevices?.())).then(function () {
                         status = AlarmsStatusEnum.IDLE;
                         _emitAlarmsChanged();
                         _checkWorking(false);
@@ -537,6 +548,7 @@ function AlarmsManager(_runtime) {
     }
 
     var _canShowAlarmStatus = function (alarm, permission) {
+        if (alarm.provider) return external.visible(alarm, permission);
         var property = null;
         if (alarm.type === AlarmsTypes.ACTION) {
             property = actionsProperty[alarm.nametype]?.tagproperty;

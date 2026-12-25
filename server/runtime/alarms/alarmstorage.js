@@ -8,6 +8,23 @@
 const fs = require('fs');
 const path = require('path');
 var sqlite3 = require('sqlite3').verbose();
+const external = require('../../nexfuxa/alarms/storage');
+
+// Keep other reads and writes outside both native and provider transactions.
+let pending = Promise.resolve();
+function serialized(operation) {
+    return (...args) => {
+        const result = pending.then(() => operation(...args));
+        pending = result.catch(() => {});
+        return result;
+    };
+}
+
+function _all(sql, params) {
+    return new Promise((resolve, reject) => {
+        db_alarms.all(sql, params, (err, rows) => err ? reject(err) : resolve(rows));
+    });
+}
 
 var settings        // Application settings
 var logger;         // Application logger
@@ -34,7 +51,7 @@ function init(_settings, _log) {
     settings = _settings;
     logger = _log;
 
-    return _bind();
+    return close().then(_bind);
 }
 
 /**
@@ -60,7 +77,7 @@ function _bind() {
                 logger.error('alarmsstorage.failed-to-bind: ' + err);
                 reject();
             } else {
-                _ensureColumn('chronicle', 'value', 'TEXT').then(() => {
+                _ensureColumn('chronicle', 'value', 'TEXT').then(() => external.migrate(_ensureColumn, _run)).then(() => {
                     resolve(dbfileExist);
                 }).catch(reject);
             }
@@ -95,9 +112,9 @@ function _ensureColumn(table, column, definition) {
  */
 function clearAlarms(all) {
     return new Promise(function (resolve, reject) {
-        var sql = "DELETE FROM alarms;";
+        var sql = "DELETE FROM alarms WHERE provider IS NULL;";
         if (all) {
-            sql += "DELETE FROM chronicle;";
+            sql = "BEGIN; DELETE FROM alarms; DELETE FROM chronicle; DELETE FROM alarm_provider_sync; COMMIT;";
         }
         db_alarms.exec(sql, function (err, rows) {
             if (err) {
@@ -114,7 +131,7 @@ function clearAlarms(all) {
  */
 function clearAlarmsHistory(dtlimit) {
     return new Promise(function (resolve, reject) {
-        var sql = "DELETE FROM chronicle WHERE ontime < ?;";
+        var sql = "DELETE FROM chronicle WHERE ontime < ? AND (provider IS NULL OR nametype NOT IN (SELECT nametype FROM alarms WHERE provider IS NOT NULL));";
         db_alarms.all(sql, [dtlimit.getTime()], function (err, rows) {
             if (err) {
                 reject(err);
@@ -237,12 +254,15 @@ function close() {
 }
 
 module.exports = {
-    init: init,
-    close: close,
-    getAlarms: getAlarms,
-    getAlarmsHistory: getAlarmsHistory,
-    setAlarms: setAlarms,
-    clearAlarms: clearAlarms,
-    clearAlarmsHistory: clearAlarmsHistory,
-    removeAlarm: removeAlarm
+    init: serialized(init),
+    close: serialized(close),
+    getAlarms: serialized(getAlarms),
+    getAlarmsHistory: serialized(getAlarmsHistory),
+    setAlarms: serialized(setAlarms),
+    clearAlarms: serialized(clearAlarms),
+    clearAlarmsHistory: serialized(clearAlarmsHistory),
+    removeAlarm: serialized(removeAlarm),
+    saveProvider: serialized((...args) => external.save(_run, _all, ...args)),
+    providerProgress: serialized(async source =>
+        (await _all('SELECT through FROM alarm_provider_sync WHERE source=?', [source]))[0]?.through)
 };

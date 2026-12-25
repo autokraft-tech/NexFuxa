@@ -3,9 +3,10 @@
 const { setTimeout: delay } = require('node:timers/promises');
 
 class Registry {
-    constructor(consume, logger) {
+    constructor(consume, logger, onStatus = () => {}) {
         this.consume = consume;
         this.logger = logger;
+        this.onStatus = onStatus;
         this.factories = new Map();
         this.instances = new Map();
     }
@@ -71,7 +72,10 @@ class Registry {
                 }
                 while (!cycle.signal.aborted) {
                     if (!queue.length) {
-                        state.status = 'online';
+                        if (state.status !== 'online') {
+                            state.status = 'online';
+                            this.onStatus(config, true);
+                        }
                         wait = retry;
                         await new Promise(resolve => { wake = resolve; });
                     }
@@ -82,6 +86,7 @@ class Registry {
                 if (!signal.aborted) this.logger.warn(`Alarm provider ${config.id}: ${error.message}`);
             } finally {
                 state.status = 'offline';
+                this.onStatus(config, false);
                 abort();
                 signal.removeEventListener('abort', abort);
                 for (const cleanup of [unsubscribe, () => state.provider?.disconnect(), () => state.provider?.dispose?.()]) {
