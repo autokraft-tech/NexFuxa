@@ -14,6 +14,7 @@
 
 | 原生文件 | 所属模块 | 修改目的 | 原生能力及缺口 | 移除条件 |
 | --- | --- | --- | --- | --- |
+| `mkdocs.yml` | 文档导航 | 在 Setup Alarms 下方链接外部报警指南 | 显式导航不自动收录新增页面 | 原生支持扩展目录自动发现 |
 | `client/src/app/app.module.ts` | 编辑器 | 注册 BindingEditorComponent 与 AlarmSourceComponent | NgModule 支持组件声明，属性编辑器仍需显式注册 | 扩展可独立注册属性编辑器 |
 | `client/src/app/device/device-property/device-property.component.html` | ADS 设备配置 | 在 ADSclient 分支挂载报警来源配置组件 | 现有 DeviceAdapter 只映射内部 Tag，未提供属性面板插槽 | 原生支持驱动属性面板扩展 |
 | `client/src/app/editor/editor.component.ts` | 编辑器历史 | 保存对象绑定修改前后的快照，撤销或重做时恢复配置、保存视图并刷新 SVG 映射 | 复用 Undo Manager，属性回调未自动记录对象绑定变更 | 通用属性历史能完整恢复绑定与视图映射 |
