@@ -47,6 +47,10 @@ class AlarmAdapter {
             }
             if (affected) this.notify();
         });
+        this.registry.register('twincat', config => {
+            const TwinCatProvider = require('./twincat');
+            return new TwinCatProvider(config, runtime.logger);
+        });
         this.lifecycle = Promise.resolve();
     }
 
@@ -146,6 +150,7 @@ class AlarmAdapter {
             if (!rights.show || !matches(type, text, group, null, filter)) continue;
             const online = this.fresh.has(name) && this.registry.getConnectionStatus(row.id) === 'online';
             const toack = !row.requiresConfirmation ? -1 : Number(!!(online && !acktime && rights.enabled &&
+                this.registry.instances.get(row.id)?.provider?.capabilities.acknowledgement &&
                 this.configs.get(row.id)?.confirmation));
             result.push({ name, type, text, group, ontime, offtime, acktime, status, bkcolor, color, value, toack,
                 quality: online ? 'good' : 'stale' });
