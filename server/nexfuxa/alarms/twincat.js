@@ -37,7 +37,11 @@ class TwinCatProvider {
         this.signal = signal;
         this.abort = () => this.disconnect();
         signal.addEventListener('abort', this.abort, { once: true });
-        const ws = this.socket = new WebSocket(url, { headers: { Authorization: 'Bearer ' + token },
+        // The local Docker deployment rotates its server certificate on each Bridge start.
+        const caFile = process.env.NEX_ALARM_PUBLIC_CERT;
+        const ca = caFile ? await require('node:fs/promises').readFile(caFile) : undefined;
+        signal.throwIfAborted();
+        const ws = this.socket = new WebSocket(url, { ca, headers: { Authorization: 'Bearer ' + token },
             handshakeTimeout: this.timeout, maxPayload: 16 * 1024 * 1024, perMessageDeflate: false });
         await new Promise((resolve, reject) => {
             this.failed = reject;

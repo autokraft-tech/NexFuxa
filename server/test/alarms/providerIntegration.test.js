@@ -63,6 +63,36 @@ describe('External alarms through AlarmsManager and native SQLite', function () 
         fs.rmSync(workDir, { recursive: true, force: true });
     });
 
+    it('reports one permission-scoped EventLogger warning across retries and clears it on recovery', async () => {
+        devices = { A: { ...device(1), type: 'ADSclient', name: 'Machine A', enabled: true } };
+        Object.assign(devices.A.property.options.alarmProvider, { type: 'twincat', reconnectMs: 100 });
+        manager = alarms.create(runtime);
+        await manager.providers.unregister('twincat');
+        let attempts = 0;
+        manager.providers.register('twincat', () => {
+            if (++attempts < 3) throw new Error('Bridge unavailable');
+            return a;
+        });
+        await manager.start();
+        await until(() => attempts === 2, errors);
+        assert.equal(current(2).length, 0);
+        assert.equal(current(1).length, 1);
+        assert.match(current(1)[0].text, /Bridge.*Machine A/);
+        assert.equal(current(1)[0].toack, -1);
+        assert.equal((await manager.getAlarmsStatus(1)).low, 1);
+        assert.equal((await manager.getAlarmsStatus(2)).low, 0);
+        await until(() => manager.providers.getConnectionStatus('A') === 'online', errors);
+        assert.equal(current().length, 0);
+        a.emit('offline');
+        await until(() => current().length === 1, errors);
+        assert.equal((await history()).length, 0);
+        devices.A.property.options.alarmProvider.enabled = false;
+        manager.reset();
+        await sleep(1200);
+        assert.equal(current().length, 0);
+        assert.equal(manager.providers.getConnectionStatus('A'), 'stopped');
+    });
+
     it('fails closed on invalid group and role permissions even with permissive native defaults', async () => {
         runtime.settings.secureEnabled = true;
         runtime.checkPermission = () => ({ show: true, enabled: true });

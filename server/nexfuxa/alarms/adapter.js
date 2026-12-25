@@ -46,8 +46,23 @@ class AlarmAdapter {
             let affected = this.reconciled.delete(config.id);
             for (const row of this.active.values()) {
                 if (row.id !== config.id) continue;
-                affected = true;
-                if (!online) this.fresh.delete(row.name);
+                if (online || this.fresh.delete(row.name)) affected = true;
+            }
+            if (config.type === 'twincat') {
+                const name = 'external-link-' + config.source + '^~^low';
+                const counts = this.counts.get(config.id);
+                if (online && this.active.delete(name)) {
+                    counts.low--;
+                } else if (!online && !this.active.has(name)) {
+                    // Runtime diagnostic only. Never infer PLC transitions or send an acknowledgement.
+                    this.active.set(name, {
+                        id: config.id, source: config.source, name, type: 'low', status: 'N',
+                        group: config.group || config.id, ontime: Date.now(), offtime: 0, acktime: 0,
+                        text: `TwinCAT EventLogger 通信中断，请检查 Bridge 服务和 ADS 路由（${config.deviceName}）`
+                    });
+                    counts.low++;
+                    affected = true;
+                }
             }
             if (affected) this.notify();
         });
@@ -75,7 +90,7 @@ class AlarmAdapter {
                 if (options?.enabled !== true || device.enabled === false) continue;
                 if (options.type === 'twincat' && (device.type !== 'ADSclient' || device.enabled !== true)) continue;
                 const address = typeof device.property.address === 'string' ? device.property.address.split(':')[0] : '';
-                const config = { ...options, deviceId, address, id: options.id || deviceId };
+                const config = { ...options, deviceId, deviceName: device.name || deviceId, address, id: options.id || deviceId };
                 if (typeof config.id !== 'string' || (config.group != null && typeof config.group !== 'string')) {
                     this.runtime.logger.warn('Invalid alarm provider instance on ' + deviceId);
                     continue;

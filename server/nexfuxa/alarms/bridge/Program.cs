@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -13,9 +14,27 @@ var targets = Environment.GetEnvironmentVariable("NEX_ALARM_TARGETS")?.Split(','
     ?? throw new InvalidOperationException("Set NEX_ALARM_TARGETS to permitted AMS Net IDs");
 var writable = Environment.GetEnvironmentVariable("NEX_ALARM_CONFIRM_TARGETS")?.Split(',', StringSplitOptions.TrimEntries) ?? [];
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback,
-    int.Parse(Environment.GetEnvironmentVariable("NEX_ALARM_PORT") ?? "18761")));
+var port = int.Parse(Environment.GetEnvironmentVariable("NEX_ALARM_PORT") ?? "18761");
+var publicPath = Environment.GetEnvironmentVariable("NEX_ALARM_PUBLIC_CERT");
+using var certificate = publicPath == null ? null : DockerCertificate();
+builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port, listen =>
+{
+    if (certificate != null) listen.UseHttps(certificate);
+}));
 var app = builder.Build();
+var stopName = Environment.GetEnvironmentVariable("NEX_ALARM_STOP_EVENT");
+using var stopSignal = stopName == null ? null : new EventWaitHandle(false, EventResetMode.AutoReset, stopName);
+var shutdown = stopSignal == null ? null : ThreadPool.RegisterWaitForSingleObject(stopSignal,
+    (_, _) => app.Lifetime.StopApplication(), null, Timeout.Infinite, true);
+if (certificate != null)
+{
+    // Publish only after binding the port. Never send the private key to the container.
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        File.WriteAllText(publicPath! + ".tmp", certificate.ExportCertificatePem());
+        File.Move(publicPath! + ".tmp", publicPath!, true);
+    });
+}
 app.UseWebSockets();
 app.Use(async (context, next) =>
 {
@@ -54,7 +73,21 @@ app.MapGet("/v1/events", async (HttpContext context) =>
     }
     finally { socket.Abort(); }
 });
-await app.RunAsync();
+try { await app.RunAsync(); }
+finally { shutdown?.Unregister(null); }
+
+static X509Certificate2 DockerCertificate()
+{
+    using var key = RSA.Create(2048);
+    var request = new CertificateRequest("CN=host.docker.internal", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    var names = new SubjectAlternativeNameBuilder();
+    names.AddDnsName("host.docker.internal");
+    request.CertificateExtensions.Add(names.Build());
+    request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.1") }, true));
+    // Windows SChannel needs a key it can reopen. Dispose the temporary key container at shutdown.
+    using var generated = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
+    return new X509Certificate2(generated.Export(X509ContentType.Pfx));
+}
 
 internal sealed class Session(WebSocket socket, int language, CancellationTokenSource stop)
 {

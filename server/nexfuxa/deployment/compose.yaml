@@ -1,0 +1,25 @@
+name: nexfuxa-eventlogger
+services:
+  bridge:
+    provider:
+      type: .\bridge-provider.cmd
+  runtime:
+    image: nexfuxa-local:eventlogger
+    pull_policy: never
+    depends_on:
+      - bridge
+    ports:
+      - "127.0.0.1:1882:1881"
+    environment:
+      NEX_ALARM_ENDPOINT: wss://host.docker.internal:18761/v1/events
+      NEX_ALARM_PUBLIC_CERT: /run/bridge/server.pem
+    volumes:
+      - ./state/connection:/run/bridge:ro
+      - runtime-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://'+require('os').hostname()+':1881/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+volumes:
+  runtime-data:

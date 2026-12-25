@@ -49,9 +49,31 @@ dotnet "$PWD/_reports/bridge-release/EventLoggerBridge.dll"
 3. 桥接器仅监听 127.0.0.1，默认端口 18761，可用 `NEX_ALARM_PORT` 改动。另开同样注入密钥的终端，检查 `Invoke-RestMethod http://127.0.0.1:18761/health -Headers @{Authorization="Bearer $env:NEX_ALARM_TOKEN"}`。应返回 protocol 1 和 sdk 2.10.2。健康检查只验证服务，PLC 连接由订阅触发。正式运行可由受控进程管理器托管发布目录，限制账号和日志访问。前台测试用 Ctrl+C 停止自己的进程。
 4. 同机 Node 默认连接 `ws://127.0.0.1:18761/v1/events`。按现有方式启动 NexFuxa，打开原生报警面板并查历史。凭据和端点只在宿主环境配置，工程不能覆盖。未启用来源无需安装 .NET 服务。
 
-### Docker 中运行 NexFuxa
+### Docker Desktop 与 Windows Bridge 一键启停
 
-Windows 端保留桥接器和 ADS Route。容器内的回环地址指向容器自身。使用经授权的 TLS 反向代理转发到 Windows 回环服务，仅允许 Runtime 网络访问，保留请求参数、Authorization、Upgrade 和 Connection，禁止记录凭据。为 Node 容器注入 `NEX_ALARM_ENDPOINT=wss://host.docker.internal:19443/v1/events` 和密钥，示例端口可替换。证书必须匹配主机名，私有 CA 用 `NODE_EXTRA_CA_CERTS` 指向挂载的证书。远程明文 ws 被拒绝。普通 ADS 的 48898 路由不能替代此端点。未验证 Linux 原生 SDK 或跨主机代理部署。
+适用 Windows x64、Docker Desktop 本地 Linux 容器和已打通目标路由的 Windows ADS Router。需要支持 [Compose provider](https://docs.docker.com/compose/how-tos/provider-services/) 的 Windows 版 Compose，实测 v5.8.1。请在宿主机的本地用户目录解压，避免共享目录。使用同一个 Windows 用户启动和停止。运行端无需安装 Node 或 .NET，也无需另外部署反向代理。
+
+1. 启动 Docker Desktop，确认目标六段 AMS Net ID 在包内 `targets.txt` 中，多个用英文逗号分隔。预留 1882 和 18761。打包版固定禁用 EventLogger 确认。
+2. 双击 `Start.cmd`。首次使用自动从 `runtime.tar` 导入缺少的镜像，启动 Bridge 和 Runtime，等待 HTTP 健康检查。打开 [NexFuxa](http://127.0.0.1:1882)。健康检查不代表 PLC 已在线。
+3. 新机器上按本文开头的步骤配置 ADS 设备和报警来源，普通 ADS Router 可使用 `host.docker.internal:48898`。允许列表只授权连接，部署包不携带工程、历史或账号。已有工程保存在独立的 `nexfuxa-eventlogger_runtime-data` 命名卷。
+4. 双击 `Stop.cmd` 关闭本套容器和 Bridge，保留数据卷。需要换目标时先停止，编辑允许列表后重新启动。不要同时运行多份包或使用 `down -v`。
+
+镜像导入后也可从包目录执行 `docker compose up -d --wait` 和 `docker compose down`。Compose 在 Windows 上调用 `bridge-provider.cmd`，按 PID、可执行文件路径和创建时间核对进程，停止时发送专用退出信号。单独执行 `docker start`、点击 Docker Desktop 中单个容器的启动按钮或仅重启 Docker 引擎不会触发宿主机 provider。启动失败时检查端口、PowerShell 脚本执行权限、`docker compose ps` 和 `docker compose logs --tail 100 runtime`。
+
+Bridge 只监听 Windows 回环地址。容器通过 `wss://host.docker.internal:18761/v1/events` 访问它。Bridge 每次启动生成证书，容器每次连接读取只读挂载的公钥证书并校验主机名。首次运行生成的随机令牌保存在包目录下的 `state/connection`。不要分享运行过的目录，应分发原始 ZIP。普通 ADS 端口和 Bridge 端口用途不同。
+
+**通信告警**　启用设备及 EventLogger 后，初次连接失败或会话中断时，每个来源产生一条 low 级实时警告，继承来源权限和报警组，可按 Bridge 搜索。原有 PLC 报警保留并标记 stale。重试不重复计数，警告不可确认，也不进入 PLC 事件历史。Bridge 恢复且快照和历史核对完成后自动消除。该警告也可能由路由、鉴权或目标离线引起。可在包目录执行 `docker compose up -d bridge` 单独拉起意外退出的 Bridge。Runtime 自动重连，不会重发命令。
+
+### 从源码生成离线包
+
+在仓库根目录使用 Git、tar、Node 24、.NET SDK 8 或兼容 SDK、Windows PowerShell 和 Docker Desktop 构建。首次构建需要联网下载依赖。
+
+```powershell
+$targets = Read-Host '允许访问的 AMS Net ID'
+.\server\nexfuxa\deployment\Build.ps1 -Targets $targets
+```
+
+默认生成 `_reports/NexFuxa-Win64` 和同名 ZIP。已有目录受保护，可用 `-Output` 指定新目录。传入 `-ClientDist` 可复用同一源码的 Angular 生产构建。脚本仅取 Git 跟踪的产品输入和部署目录指定文件，隔离执行构建。上游 Dockerfile 的 server-builder 阶段负责 Linux 原生依赖，部署层附带 ads-client 2.1.0，本包未安装可选 ODBC 驱动。上游 Dockerfile、compose.yml 保持不变。
 
 ## 运行链与开发接口
 
@@ -122,7 +144,7 @@ foreach ($mode in '0','1') {
 }
 ```
 
-本次验证中，报警 Mocha 36 项、客户端 140 项、NexFuxa 和阀门 15 项通过。覆盖旧库重复迁移、跨来源身份、权限、部分失败、断线、补偿、迟到事件、启停和 WebSocket 协议。Chromium 使用隔离 Runtime、真实 SQLite 和模拟事件，验证 ADS 设置保存重载、两种权限模式、原生变量共存、计数、中文文本、单条及全部确认、历史与重启。Widget Prefix、Valve Symbol、Faceplate、View Instance 回归通过。未运行包含 QuestDB 的整个服务端套件和 Docker 镜像构建。
+报警 Mocha 37 项通过，覆盖旧库重复迁移、跨来源身份、权限、部分失败、断线警告、补偿、迟到事件、启停和 WebSocket 协议。Docker Desktop 连接 TC-VM 时，Chromium 原生面板实测正常 3 条、Bridge 中断 4 条、恢复 3 条，历史保持 311 条。前期客户端 140 项、NexFuxa 和阀门 15 项通过。Chromium 使用隔离 Runtime、真实 SQLite 和模拟事件验证 ADS 设置保存重载、两种权限模式、原生变量共存、计数、中文文本、单条及全部确认、历史与重启。Widget Prefix、Valve Symbol、Faceplate、View Instance 回归通过。未运行包含 QuestDB 的整个服务端套件。
 
 性能样本来自 Windows i7-11800H，双 Mock 实例，实时阶段三个本地 Socket.IO 客户端。CPU 按单核计算，包含同进程客户端。写入为批次含等待的毫秒数，状态延迟从注入到客户端收到覆盖该事件的计数，不含 PLC、浏览器绘制或刷新明细。前三行逐步追加到目标数量。
 

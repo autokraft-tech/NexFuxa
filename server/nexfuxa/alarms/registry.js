@@ -95,7 +95,7 @@ class Registry {
                 if (!signal.aborted) this.logger.warn(`Alarm provider ${config.id}: ${error?.message || String(error)}`);
             } finally {
                 state.status = 'offline';
-                this.onStatus(config, false);
+                if (!signal.aborted) this.onStatus(config, false);
                 abort();
                 signal.removeEventListener('abort', abort);
                 for (const cleanup of [unsubscribe, () => state.provider?.disconnect(), () => state.provider?.dispose?.()]) {
