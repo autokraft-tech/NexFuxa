@@ -62,6 +62,7 @@ function AlarmsManager(_runtime) {
     }
 
     this.reset = function () {
+        external.reload(null);
         this.clear();
         status = AlarmsStatusEnum.LOAD;
     }
@@ -167,6 +168,7 @@ function AlarmsManager(_runtime) {
                         if (result[i].provider) {
                             const row = JSON.parse(result[i].provider);
                             alrPermission = external.access(row, permission);
+                            alr.type = row.type;
                             alr.color = row.color;
                             alr.bkcolor = row.bkcolor;
                         } else if (alarmsProperty[alr.name]) {
@@ -198,6 +200,7 @@ function AlarmsManager(_runtime) {
      * @returns
      */
     this.setAlarmAck = function (alarmName, userId, permission) {
+        const acknowledgeExternal = external.prepareAcknowledgement(alarmName, userId, permission);
         return new Promise(function (resolve, reject) {
             var changed = [];
             var authError = false;
@@ -233,7 +236,7 @@ function AlarmsManager(_runtime) {
                     resolve(false);
                 }
             }
-        }).then(async changed => (await external.acknowledge(alarmName, userId, permission)) || changed);
+        }).then(async changed => (await acknowledgeExternal()) || changed);
     }
 
     this.clearAlarms = function (all) {
@@ -272,9 +275,11 @@ function AlarmsManager(_runtime) {
      * Check the Alarms state machine
      */
     var _checkStatus = function () {
+        const timer = alarmsCheckStatus;
         if (status === AlarmsStatusEnum.INIT) {
             if (_checkWorking(true)) {
                 _init().then(function () {
+                    if (timer !== alarmsCheckStatus) return;
                     status = AlarmsStatusEnum.LOAD;
                     _checkWorking(false);
                 }).catch(function (err) {
@@ -285,7 +290,11 @@ function AlarmsManager(_runtime) {
         } else if (status === AlarmsStatusEnum.LOAD) {
             if (_checkWorking(true)) {
                 _loadProperty().then(function () {
-                    _loadAlarms().then(() => external.reload(runtime.project.getDevices?.())).then(function () {
+                    if (timer !== alarmsCheckStatus) return;
+                    _loadAlarms().then(() => {
+                        if (timer === alarmsCheckStatus) return external.reload(runtime.project.getDevices?.());
+                    }).then(function () {
+                        if (timer !== alarmsCheckStatus) return;
                         status = AlarmsStatusEnum.IDLE;
                         _emitAlarmsChanged();
                         _checkWorking(false);

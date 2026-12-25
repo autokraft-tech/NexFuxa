@@ -35,6 +35,12 @@ describe('EventLogger bridge transport (isolated WebSocket peer)', () => {
         }
     });
 
+    it('delivers a live frame received before subscription exactly once', () => {
+        provider.receive({ op: 'event', item });
+        provider.subscribe(row => received.push(row), () => {});
+        assert.deepEqual(received, [item]);
+    });
+
     async function open(writable = true) {
         const request = once(server, 'connection');
         const connecting = provider.connect(new AbortController().signal);

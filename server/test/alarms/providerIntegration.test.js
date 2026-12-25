@@ -63,6 +63,20 @@ describe('External alarms through AlarmsManager and native SQLite', function () 
         fs.rmSync(workDir, { recursive: true, force: true });
     });
 
+    it('fails closed on invalid group and role permissions even with permissive native defaults', async () => {
+        runtime.settings.secureEnabled = true;
+        runtime.checkPermission = () => ({ show: true, enabled: true });
+        devices.A = device('0');
+        devices.A.property.options.alarmProvider.permissionRoles = { show: 'all', enabled: [] };
+        a.snapshot = [event];
+        await start();
+        for (const roles of [false, true]) {
+            runtime.settings.userRole = roles;
+            assert.equal(current(1).length, 0);
+            assert.equal(current()[0].toack, 0);
+        }
+    });
+
     it('separates PLCs, permissions, groups, classes, sources and cycles at the same millisecond', async () => {
         a.snapshot = [event, { ...event, source: '泵2' }, { ...event, eventClass: 'B' },
             { ...event, externalOccurrenceId: 'two' }];
@@ -137,6 +151,54 @@ describe('External alarms through AlarmsManager and native SQLite', function () 
         assert.equal((await manager.getAlarmsStatus(-1)).high, 0);
         assert.equal(await storage.providerProgress(manager.providers.instances.get('A').config.source), raisedAt);
         assert.deepEqual(errors, []);
+    });
+
+    it('does not checkpoint a partial newest-first history stream', async () => {
+        devices.A.property.options.alarmProvider.reconnectMs = 100;
+        let calls = 0;
+        const cursors = [];
+        a.getHistory = async function* () {
+            cursors.push(manager.providers.instances.get('A').config.through);
+            yield [{ ...event, kind: 'message' }];
+            if (++calls === 1) throw new Error('interrupted');
+            yield [{ ...event, externalOccurrenceId: 'older', raisedAt: raisedAt - 100000, kind: 'message' }];
+        };
+        await start();
+        assert.deepEqual(cursors, [undefined, undefined]);
+        assert.equal((await history()).length, 2);
+        assert.equal(await storage.providerProgress(manager.providers.instances.get('A').config.source), raisedAt);
+    });
+
+    it('does not reconnect after stopping a manager with a project load in flight', async () => {
+        let finish;
+        const loading = new Promise(resolve => {
+            runtime.project.getAlarms = () => new Promise(done => { finish = done; resolve(); });
+        });
+        manager = alarms.create(runtime);
+        manager.providers.register('mock', () => a);
+        await manager.start();
+        await loading;
+        await manager.stop();
+        finish([]);
+        await sleep(100);
+        assert.equal(manager.providers.getConnectionStatus('A'), 'stopped');
+        assert.equal(a.listenerCount('event'), 0);
+    });
+
+    it('keeps one occurrence when a priority is remapped and rejects stale confirmations', async () => {
+        a.snapshot = [{ ...event }];
+        await start();
+        const name = current()[0].name;
+        devices.A.property.options.alarmProvider.severityMap = { Error: 'low' };
+        manager.reset();
+        await assert.rejects(manager.setAlarmAck(name, 'old', 1), { code: 409 });
+        await until(() => current()[0]?.type === 'low' && current()[0]?.quality === 'good', errors);
+        assert.equal(current().length, 1);
+        assert.equal((await manager.getAlarmsStatus(1)).low, 1);
+        assert.equal((await manager.getAlarmsStatus(1)).high, 0);
+        assert.equal((await history()).length, 1);
+        assert.equal((await history())[0].type, 'low');
+        assert.equal(a.commands.length, 0);
     });
 
     it('reconciles offline clears and external confirmations without replaying acknowledgements', async () => {

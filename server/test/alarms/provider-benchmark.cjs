@@ -9,7 +9,6 @@ const { EventEmitter, once } = require('node:events');
 const { monitorEventLoopDelay, performance } = require('node:perf_hooks');
 const { setTimeout: delay } = require('node:timers/promises');
 const { Server } = require('socket.io');
-const { io } = require('../../../client/node_modules/socket.io-client');
 const storage = require('../../runtime/alarms/alarmstorage');
 const alarms = require('../../runtime/alarms');
 const MockProvider = require('./mockProvider');
@@ -31,6 +30,7 @@ async function until(predicate) {
 }
 
 async function run() {
+    const { io } = require('../../../client/node_modules/socket.io-client');
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nex-alarms-load-'));
     const providers = [new MockProvider(), new MockProvider()];
     const devices = providers.map((_, i) => ({ enabled: true, property: { options: {

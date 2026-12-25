@@ -35,7 +35,7 @@ class Registry {
 
     async run(state, factory) {
         const { config, controller: { signal } } = state;
-        const retry = Math.max(100, config.reconnectMs || 1000);
+        const retry = Math.min(60000, Math.max(100, Number(config.reconnectMs) || 1000));
         let wait = retry;
         while (!signal.aborted) {
             const cycle = new AbortController();
@@ -62,13 +62,22 @@ class Registry {
                     queue.push(event);
                     wake?.();
                 }, fail);
-                const consume = async (events, mode) => {
+                const consume = async (events, mode, sync) => {
                     if (cycle.signal.aborted) throw failure || new Error('Stopped');
-                    await this.consume(config, events, mode);
+                    await this.consume(config, events, mode, sync);
                 };
                 await consume(await provider.getActiveAlarms(), 'snapshot');
                 if (config.history && provider.capabilities.history) {
-                    for await (const batch of provider.getHistory()) await consume(batch, 'history');
+                    // The SDK can return newest first. Only the final successful write advances the cursor.
+                    const sync = { through: 0, complete: false };
+                    let pending;
+                    for await (const batch of provider.getHistory()) {
+                        if (!batch.length) continue;
+                        if (pending) await consume(pending, 'history', sync);
+                        pending = batch;
+                    }
+                    sync.complete = true;
+                    if (pending) await consume(pending, 'history', sync);
                 }
                 while (!cycle.signal.aborted) {
                     if (!queue.length) {
@@ -83,7 +92,7 @@ class Registry {
                 }
                 if (failure) throw failure;
             } catch (error) {
-                if (!signal.aborted) this.logger.warn(`Alarm provider ${config.id}: ${error.message}`);
+                if (!signal.aborted) this.logger.warn(`Alarm provider ${config.id}: ${error?.message || String(error)}`);
             } finally {
                 state.status = 'offline';
                 this.onStatus(config, false);
@@ -105,7 +114,7 @@ class Registry {
 
     async acknowledge(id, occurrence, user) {
         const state = this.instances.get(id);
-        if (state?.status !== 'online' || !state.config.confirmation || !state.provider.capabilities.acknowledgement ||
+        if (state?.status !== 'online' || state.config.confirmation !== true || !state.provider.capabilities.acknowledgement ||
             state.pending.has(occurrence)) throw new Error('Confirmation unavailable');
         state.pending.add(occurrence);
         try {

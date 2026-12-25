@@ -45,7 +45,7 @@ async function save(run, all, changes, source, through) {
             value->>'ontime',value->>'offtime',value->>'acktime',value->>'userack',value->>'value',value
             FROM json_each(?) WHERE true
             ON CONFLICT(nametype) WHERE provider IS NOT NULL DO UPDATE SET
-            status=excluded.status,text=excluded.text,grp=excluded.grp,offtime=excluded.offtime,
+            type=excluded.type,status=excluded.status,text=excluded.text,grp=excluded.grp,offtime=excluded.offtime,
             acktime=excluded.acktime,userack=excluded.userack,value=excluded.value,provider=excluded.provider`, [batch]);
         await run(`DELETE FROM alarms WHERE provider IS NOT NULL AND nametype IN
             (SELECT value->>'name' FROM json_each(?) WHERE NOT value->>'active')`, [batch]);
@@ -53,7 +53,7 @@ async function save(run, all, changes, source, through) {
             SELECT value->>'name',value->>'type',value->>'status',value->>'ontime',value->>'offtime',
             value->>'acktime',value FROM json_each(?) WHERE value->>'active'
             AND (NOT value->>'historical' OR value->>'name' IN (SELECT nametype FROM alarms WHERE provider IS NOT NULL))
-            ON CONFLICT(nametype) DO UPDATE SET status=excluded.status,offtime=excluded.offtime,
+            ON CONFLICT(nametype) DO UPDATE SET type=excluded.type,status=excluded.status,offtime=excluded.offtime,
             acktime=excluded.acktime,provider=excluded.provider WHERE alarms.provider IS NOT NULL`, [batch]);
         if (through) {
             await run(`INSERT INTO alarm_provider_sync VALUES(?,?)

@@ -14,6 +14,7 @@ class TwinCatProvider {
         this.sequence = 0;
         this.active = [];
         this.history = [];
+        this.early = [];
     }
 
     async connect(signal) {
@@ -62,9 +63,13 @@ class TwinCatProvider {
     }
 
     accept(item) {
-        const c = this.config;
+        return TwinCatProvider.accept(this.config, item);
+    }
+
+    static accept(c, item) {
         return (item.kind === 'message' ? c.messages === true : c.alarms !== false) &&
-            (!c.eventClasses?.length || c.eventClasses.some(id => id.toLowerCase() === item.eventClass.toLowerCase())) &&
+            (!c.eventClasses?.length || (Array.isArray(c.eventClasses) && c.eventClasses.some(id =>
+                typeof id === 'string' && id.toLowerCase() === item.eventClass?.toLowerCase()))) &&
             (!c.sourceFilter || item.source?.includes(c.sourceFilter)) &&
             (!c.minimumSeverity || levels.indexOf(item.severity) >= levels.indexOf(c.minimumSeverity));
     }
@@ -93,7 +98,9 @@ class TwinCatProvider {
                 if (!this.accept(item)) break;
                 const pending = this.commands.get(item.externalOccurrenceId);
                 if (pending && item.confirmedAt) pending.resolve(item);
-                this.next(item);
+                if (this.next) this.next(item);
+                else if (this.early.length < 16384) this.early.push(item);
+                else throw new Error('Subscription queue full');
                 break;
             }
             case 'rejected':
@@ -113,6 +120,8 @@ class TwinCatProvider {
         this.next = next;
         this.failed = fail;
         if (this.error) fail(this.error);
+        else this.early.forEach(next);
+        this.early = [];
         return () => { this.next = this.failed = null; };
     }
 
