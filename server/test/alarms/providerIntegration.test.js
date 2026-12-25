@@ -14,8 +14,8 @@ const Mock = require('./mockProvider');
 const raisedAt = 1700000000000;
 const event = { raisedAt, eventId: 1, eventClass: 'A', source: '泵^~^01', externalOccurrenceId: 'one',
     text: '超温 81°C %d <&>', severity: 'Error', requiresConfirmation: true, formatted: true, value: 81 };
-const device = permission => ({ property: { alarmProvider: { enabled: true, type: 'mock', history: true,
-    permission, group: '泵站', confirmation: true } } });
+const device = permission => ({ property: { options: { alarmProvider: { enabled: true, type: 'mock', history: true,
+    permission, group: '泵站', confirmation: true } } } });
 
 async function until(ready, errors) {
     for (let i = 0; i < 300; i++) {

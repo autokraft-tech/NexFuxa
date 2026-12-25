@@ -64,9 +64,10 @@ class AlarmAdapter {
             await stopped;
             if (!devices || generation !== this.generation) return;
             for (const [deviceId, device] of Object.entries(devices)) {
-                const options = device.property?.alarmProvider;
-                if (!options?.enabled || device.enabled === false) continue;
-                const address = device.property.address?.split(':')[0];
+                const options = device.property?.options?.alarmProvider;
+                if (options?.enabled !== true || device.enabled === false) continue;
+                if (options.type === 'twincat' && (device.type !== 'ADSclient' || device.enabled !== true)) continue;
+                const address = typeof device.property.address === 'string' ? device.property.address.split(':')[0] : '';
                 const config = { ...options, deviceId, address, id: options.id || deviceId };
                 config.source = key([config.type, config.id, deviceId, address]);
                 if (this.configs.has(config.id)) {

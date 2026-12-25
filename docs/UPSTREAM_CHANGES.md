@@ -14,7 +14,8 @@
 
 | 原生文件 | 所属模块 | 修改目的 | 原生能力及缺口 | 移除条件 |
 | --- | --- | --- | --- | --- |
-| `client/src/app/app.module.ts` | 编辑器 | 注册 BindingEditorComponent | NgModule 支持组件声明，绑定编辑器仍需显式注册 | 扩展可独立注册属性编辑器 |
+| `client/src/app/app.module.ts` | 编辑器 | 注册 BindingEditorComponent 与 AlarmSourceComponent | NgModule 支持组件声明，属性编辑器仍需显式注册 | 扩展可独立注册属性编辑器 |
+| `client/src/app/device/device-property/device-property.component.html` | ADS 设备配置 | 在 ADSclient 分支挂载报警来源配置组件 | 现有 DeviceAdapter 只映射内部 Tag，未提供属性面板插槽 | 原生支持驱动属性面板扩展 |
 | `client/src/app/editor/editor.component.ts` | 编辑器历史 | 保存对象绑定修改前后的快照，撤销或重做时恢复配置、保存视图并刷新 SVG 映射 | 复用 Undo Manager，属性回调未自动记录对象绑定变更 | 通用属性历史能完整恢复绑定与视图映射 |
 | `client/src/app/gauges/gauge-property/flex-widget-property/flex-widget-property.component.html` | 绑定属性 | 接入绑定编辑器及预览，仅列出需手动配置的参数 | 原生参数列表不区分由 Profile 或对象管理的参数 | 原生属性扩展可提供绑定预览和参数筛选 |
 | `client/src/app/gauges/gauge-property/gauge-property.component.html` | 绑定属性 | 对 objectBinding 隐藏 Events 和 Actions 页签 | 原生页签按控件能力显示，未判断对象绑定模式 | 页签支持按绑定模式声明可用性 |
