@@ -121,6 +121,46 @@ describe('External alarms through AlarmsManager and native SQLite', function () 
         await assert.rejects(manager.setAlarmAck(current(2)[0].name, 'operator', 2), { code: 409 });
     });
 
+    it('pages simultaneous events without skips, duplicate history or live notifications', async () => {
+        const messages = Array.from({ length: 1100 }, (_, i) => ({
+            ...event, kind: 'message', externalOccurrenceId: 'message-' + i, text: '事件 ' + i
+        }));
+        a.history = [...messages, ...messages.slice(0, 40)];
+        let changes = 0;
+        runtime.events.on('alarms-status:changed', () => changes++);
+        await start();
+        const rows = await manager.getAlarmsHistory({ start: raisedAt, end: raisedAt }, 1);
+        assert.equal(rows.length, messages.length);
+        assert.equal(new Set(rows.map(row => row.text)).size, messages.length);
+        assert.equal((await history(2)).length, 0);
+        assert.equal(changes, 1, 'only the native initial load may emit status');
+        assert.equal((await manager.getAlarmsStatus(-1)).high, 0);
+        assert.equal(await storage.providerProgress(manager.providers.instances.get('A').config.source), raisedAt);
+        assert.deepEqual(errors, []);
+    });
+
+    it('reconciles offline clears and external confirmations without replaying acknowledgements', async () => {
+        devices.A.property.options.alarmProvider.reconnectMs = 100;
+        a.snapshot = [{ ...event }];
+        await start();
+        a.emit('offline');
+        a.snapshot = [];
+        await until(() => manager.providers.getConnectionStatus('A') === 'online', errors);
+        assert.equal(current()[0].quality, 'stale');
+        assert.equal(current()[0].offtime, 0);
+        assert.equal(current()[0].toack, 0);
+        a.emit('offline');
+        a.history = [{ ...event, confirmedAt: raisedAt + 1, clearedAt: raisedAt + 2 }];
+        await until(() => !current().length, errors);
+        assert.equal((await manager.getAlarmsStatus(-1)).high, 0);
+        const rows = await history();
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].userack, 'external');
+        assert.equal(rows[0].acktime, raisedAt + 1);
+        assert.equal(rows[0].offtime, raisedAt + 2);
+        assert.deepEqual(a.commands, []);
+    });
+
     it('migrates a legacy database twice and preserves history permissions after provider removal', async () => {
         await new Promise((resolve, reject) => {
             const db = new sqlite3.Database(path.join(workDir, 'alarms.fuxap.db'));

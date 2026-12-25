@@ -6,6 +6,8 @@ async function migrate(ensureColumn, run) {
     await ensureColumn('alarms', 'provider', 'TEXT');
     await run('CREATE UNIQUE INDEX IF NOT EXISTS external_occurrence ON chronicle(nametype) WHERE provider IS NOT NULL');
     await run('CREATE INDEX IF NOT EXISTS alarm_time ON chronicle(ontime, nametype)');
+    await run('CREATE INDEX IF NOT EXISTS alarm_history_page ON chronicle(ontime, Sn)');
+    await run('CREATE INDEX IF NOT EXISTS native_alarms ON alarms(nametype) WHERE provider IS NULL');
     await run('CREATE TABLE IF NOT EXISTS alarm_provider_sync (source TEXT PRIMARY KEY, through INTEGER NOT NULL)');
 }
 
@@ -65,6 +67,20 @@ async function save(run, all, changes, source, through) {
     }
 }
 
+// Keep the native time range and use Sn to break ties without skipping simultaneous events.
+const pageSize = 512;
+function readPage(db, sql, params, page) {
+    sql += ' AND Sn <= ?';
+    params.push(page.ceiling);
+    if (page.before) {
+        sql += ' AND (ontime, Sn) < (?, ?)';
+        params.push(page.before.ontime, page.before.Sn);
+    }
+    sql += ' ORDER BY ontime DESC, Sn DESC LIMIT ?';
+    params.push(pageSize);
+    return new Promise((resolve, reject) => db.all(sql, params, (err, rows) => err ? reject(err) : resolve(rows)));
+}
+
 // Adapt the public storage methods together so native reads never see half a
 // provider transaction and native writes cannot begin a nested transaction.
 function attach(native, database, run, ensureColumn) {
@@ -81,6 +97,8 @@ function attach(native, database, run, ensureColumn) {
             return existed;
         },
         saveProvider: (...args) => save(run, all, ...args),
+        getNativeAlarms: () => all('SELECT * FROM alarms WHERE provider IS NULL', []),
+        historyCeiling: async () => (await all('SELECT max(Sn) AS last FROM chronicle', []))[0].last,
         providerProgress: async source =>
             (await all('SELECT through FROM alarm_provider_sync WHERE source=?', [source]))[0]?.through
     };
@@ -92,7 +110,18 @@ function attach(native, database, run, ensureColumn) {
             return result;
         };
     }
+    // Release the queue between batches so that writes and status reads can interleave.
+    storage.visitHistory = async (from, to, visit) => {
+        const page = { ceiling: await storage.historyCeiling() };
+        if (page.ceiling == null) return;
+        for (;;) {
+            const rows = await storage.getAlarmsHistory(from, to, page);
+            visit(rows);
+            if (rows.length < pageSize) return;
+            page.before = rows.at(-1);
+        }
+    };
     return storage;
 }
 
-module.exports = { attach };
+module.exports = { attach, readPage };

@@ -35,6 +35,7 @@ class AlarmAdapter {
         this.storage = storage;
         this.notify = notify;
         this.active = new Map();
+        this.counts = new Map();
         this.configs = new Map();
         this.fresh = new Set();
         this.registry = new Registry(this.consume.bind(this), runtime.logger, (config, online) => {
@@ -57,6 +58,7 @@ class AlarmAdapter {
     reload(devices) {
         this.configs.clear();
         this.active.clear();
+        this.counts.clear();
         this.fresh.clear();
         const generation = this.generation = {};
         const stopped = this.registry.stopAll();
@@ -75,6 +77,7 @@ class AlarmAdapter {
                     continue;
                 }
                 this.configs.set(config.id, config);
+                this.counts.set(config.id, { highhigh: 0, high: 0, low: 0, info: 0 });
             }
             if (!this.configs.size) return;
             const current = await this.storage.getAlarms();
@@ -82,7 +85,10 @@ class AlarmAdapter {
             for (const item of current) {
                 if (!item.provider) continue;
                 const row = JSON.parse(item.provider);
-                if (this.configs.get(row.id)?.source === row.source) this.active.set(row.name, row);
+                if (this.configs.get(row.id)?.source === row.source) {
+                    this.active.set(row.name, row);
+                    this.counts.get(row.id)[row.type]++;
+                }
             }
             for (const config of this.configs.values()) {
                 try {
@@ -115,9 +121,11 @@ class AlarmAdapter {
                 const old = this.active.get(row.name);
                 if (!old && (row.historical || !row.active)) continue;
                 if (row.active) {
+                    if (!old) this.counts.get(row.id)[row.type]++;
                     this.active.set(row.name, row);
                     if (!row.historical) this.fresh.add(row.name);
                 } else {
+                    this.counts.get(row.id)[row.type]--;
                     this.active.delete(row.name);
                     this.fresh.delete(row.name);
                 }
@@ -137,9 +145,13 @@ class AlarmAdapter {
         return this.runtime.checkPermission(permission, context);
     }
 
-    visible(item, permission) {
-        const row = this.active.get(item.nametype);
-        return !!row && this.access(row, permission).show;
+    addStatus(result, permission) {
+        // Every occurrence in an instance shares the same authorization context.
+        for (const [id, counts] of this.counts) {
+            if (!this.access(this.configs.get(id), permission).show) continue;
+            for (const type of Object.keys(counts)) result[type] += counts[type];
+        }
+        return result;
     }
 
     values(filter, permission, matches) {

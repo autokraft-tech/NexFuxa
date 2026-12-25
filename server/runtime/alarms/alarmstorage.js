@@ -149,15 +149,17 @@ function getAlarms() {
 /**
  * Return the Alarms history
  */
- function getAlarmsHistory(from, to) {
+ function getAlarmsHistory(from, to, page) {
     return new Promise(function (resolve, reject) {
         if (!db_alarms) {
             reject(false);
         } else {
             var start = from || 0;
             var end = (to || to === 0) ? to : Number.MAX_SAFE_INTEGER;
-            var sql = "SELECT * FROM chronicle WHERE ontime BETWEEN ? and ? ORDER BY ontime DESC";
-            db_alarms.all(sql, [start, end], function (err, rows) {
+            var sql = "SELECT * FROM chronicle WHERE ontime BETWEEN ? and ?";
+            const params = [start, end];
+            if (page) return external.readPage(db_alarms, sql, params, page).then(resolve, reject);
+            db_alarms.all(sql + " ORDER BY ontime DESC", params, function (err, rows) {
                 if (err) {
                     reject(err);
                 } else {

@@ -75,7 +75,7 @@ function AlarmsManager(_runtime) {
      */
     this.getAlarmsStatus = function (permission) {
         return new Promise(function (resolve, reject) {
-            alarmstorage.getAlarms().then(function (alrs) {
+            alarmstorage.getNativeAlarms().then(function (alrs) {
                 var result = { highhigh: 0, high: 0, low: 0, info: 0, actions: [] };
                 if (alrs) {
                     Object.values(alrs).forEach(alr => {
@@ -95,7 +95,7 @@ function AlarmsManager(_runtime) {
                         }
                     });
                 }
-                resolve(result);
+                resolve(external.addStatus(result, permission));
             }).catch(function (err) {
                 reject(err);
             });
@@ -151,7 +151,7 @@ function AlarmsManager(_runtime) {
     this.getAlarmsHistory = function (query, permission) {
         return new Promise(function (resolve, reject) {
             var history = [];
-            alarmstorage.getAlarmsHistory(query.start, query.end).then(result => {
+            alarmstorage.visitHistory(query.start, query.end, result => {
                 for (var i = 0; i < result.length; i++) {
                     var alr = new AlarmHistory(result[i].nametype);
                     alr.status = result[i].status;
@@ -185,8 +185,7 @@ function AlarmsManager(_runtime) {
                         alr.color = alarmsProperty[alr.name][alr.type].color;
                     }
                 }
-                resolve(history);
-            }).catch(function (err) {
+            }).then(() => resolve(history)).catch(function (err) {
                 logger.error('alarms.load-current.failed: ' + err);
                 reject(err);
             });
@@ -447,7 +446,7 @@ function AlarmsManager(_runtime) {
                     reject(err);
                 });
             } else {
-                alarmstorage.getAlarms().then(result => {
+                alarmstorage.getNativeAlarms().then(result => {
                     Object.keys(alarms).forEach(alrkey => {
                         var groupalarms = alarms[alrkey];
                         groupalarms.forEach(alr => {
@@ -548,7 +547,6 @@ function AlarmsManager(_runtime) {
     }
 
     var _canShowAlarmStatus = function (alarm, permission) {
-        if (alarm.provider) return external.visible(alarm, permission);
         var property = null;
         if (alarm.type === AlarmsTypes.ACTION) {
             property = actionsProperty[alarm.nametype]?.tagproperty;
