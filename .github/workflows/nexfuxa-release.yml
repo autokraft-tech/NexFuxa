@@ -1,0 +1,155 @@
+name: NexFuxa Release
+
+on:
+  push:
+    tags: ['nexfuxa-v*']
+  pull_request:
+    branches: [nexfuxa]
+    paths:
+      - '.github/workflows/nexfuxa-release.yml'
+      - 'server/nexfuxa/deployment/**'
+      - 'server/nexfuxa/alarms/bridge/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      image: ${{ steps.version.outputs.image }}
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release source or select a local preview
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ vars.DOCKERHUB_REPOSITORY }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+            version=0.0.0
+            IMAGE=nexfuxa-preview/runtime
+          else
+            [[ "$GITHUB_REF_NAME" =~ ^nexfuxa-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+            [[ "$IMAGE" =~ ^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$ ]] || { echo 'Set DOCKERHUB_REPOSITORY to namespace/repo'; exit 1; }
+            [[ $(git cat-file -t "$GITHUB_REF") == tag ]]
+            [[ $(git rev-parse "$GITHUB_REF^{commit}") == "$sha" ]]
+            git merge-base --is-ancestor "$sha" origin/nexfuxa
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nexfuxa-ci.yml/runs?branch=nexfuxa&event=push&head_sha=$sha" --jq '.workflow_runs[0].conclusion')
+            [[ "$result" == success ]] || { echo "No successful nexfuxa push CI for $sha"; exit 1; }
+            version=${GITHUB_REF_NAME#nexfuxa-v}
+          fi
+          printf 'image=%s:%s\nversion=%s\nsha=%s\n' "$IMAGE" "$version" "$version" "$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Build Linux runtime and self-contained Windows x64 bridge
+        shell: pwsh
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+        run: |
+          ./server/nexfuxa/deployment/Build.ps1 -Targets '' -Image $env:IMAGE -Output "$env:RUNNER_TEMP/offline"
+      - name: Check image and both package layouts
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --entrypoint node "$IMAGE" -e "require('sqlite3');require('ads-client');require('./nexfuxa/alarms/twincat');require('fs').accessSync('../client/dist/index.html')"
+          mkdir packages
+          offline="packages/NexFuxa-$VERSION-win-x64-offline.zip"
+          mv "$RUNNER_TEMP/offline.zip" "$offline"
+          python3 server/nexfuxa/deployment/release.py "$offline" "$IMAGE"
+          (cd packages && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexfuxa-packages
+          path: packages/
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: nexfuxa-release
+    permissions:
+      contents: write
+    concurrency: nexfuxa-publish
+    env:
+      IMAGE: ${{ needs.build.outputs.image }}
+      VERSION: ${{ needs.build.outputs.version }}
+      SOURCE_SHA: ${{ needs.build.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: nexfuxa-packages
+          path: packages
+      - name: Check tag and restore the tested image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $(git rev-parse "$GITHUB_REF^{commit}") == "$SOURCE_SHA" ]]
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha) == "$SOURCE_SHA" ]]
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -Fxq "$GITHUB_REF_NAME" <<< "$existing"; then echo 'Release already exists'; exit 1; fi
+          cd packages
+          sha256sum -c SHA256SUMS
+          unzip -p "NexFuxa-$VERSION-win-x64-offline.zip" runtime.tar | docker image load
+          docker image inspect "$IMAGE" --format '{{.Os}}/{{.Architecture}}' | grep -Fx linux/amd64
+      - name: Publish version and commit tags to Docker Hub
+        env:
+          USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${USERNAME:?Set DOCKERHUB_USERNAME}" "${TOKEN:?Set DOCKERHUB_TOKEN}"
+          printf '%s' "$TOKEN" | docker login --username "$USERNAME" --password-stdin
+          docker push "$IMAGE" | tee "$RUNNER_TEMP/push.log"
+          digest=$(sed -nE 's/^.*digest: (sha256:[a-f0-9]{64}).*/\1/p' "$RUNNER_TEMP/push.log" | tail -1)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "DIGEST=$digest" >> "$GITHUB_ENV"
+          commit_tag="${IMAGE%:*}:sha-${SOURCE_SHA:0:12}"
+          docker tag "$IMAGE" "$commit_tag"
+          docker push "$commit_tag"
+      - name: Pin online deployments and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 server/nexfuxa/deployment/release.py "packages/NexFuxa-$VERSION-win-x64-offline.zip" "$IMAGE" --digest "$DIGEST"
+          (cd packages && sha256sum -c SHA256SUMS)
+          latest=false
+          newest=$(git tag --list 'nexfuxa-v*' | grep -E '^nexfuxa-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if [[ "$GITHUB_REF_NAME" == "$newest" ]]; then
+            docker tag "$IMAGE" "${IMAGE%:*}:latest"
+            docker push "${IMAGE%:*}:latest"
+            latest=true
+          fi
+          baseline=$(grep -oE 'frangoteam/FUXA .[0-9a-f]{40}' docs/UPSTREAM_CHANGES.md | head -1 | tail -c 41)
+          printf 'Source %s\n\nUpstream %s\n\nImage %s (%s)\n\nWindows x64 + Docker Desktop Linux/amd64. Set targets.txt before Start.cmd. PLC confirmation disabled. CI and image smoke checks passed. No live PLC test in release CI.\n' "$SOURCE_SHA" "$baseline" "$IMAGE" "$DIGEST" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest="$latest" --title "NexFuxa $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes packages/*.zip packages/SHA256SUMS
+      - if: always()
+        run: docker logout

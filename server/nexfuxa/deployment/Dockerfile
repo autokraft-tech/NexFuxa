@@ -10,6 +10,7 @@ COPY --from=server /usr/src/app/FUXA/server ./server
 COPY --from=server /driver ./server/node_modules/ads-client
 COPY node-red/ ./node-red/
 COPY web/ ./client/dist/
+COPY LICENSE ./
 WORKDIR /usr/src/app/FUXA/server
 COPY bootstrap.cjs ./
 ENV NODE_ENV=production
