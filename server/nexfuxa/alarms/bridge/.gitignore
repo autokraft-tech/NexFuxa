@@ -1,0 +1,8 @@
+# .NET build and restore outputs
+/bin/
+/obj/
+
+# Local Visual Studio settings
+/.vs/
+*.csproj.user
+*.suo
