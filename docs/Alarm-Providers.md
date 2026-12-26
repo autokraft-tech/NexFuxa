@@ -73,14 +73,14 @@ dotnet "$PWD/_reports/bridge-release/EventLoggerBridge.dll"
 
 1. 启动 Docker Desktop，确认目标六段 AMS Net ID 在包内 `targets.txt` 中，多个用英文逗号分隔。预留 1882 和 18761。打包版固定禁用 EventLogger 确认。
 2. 双击 `Start.cmd`。正式在线包按固定镜像摘要从 Docker Hub 拉取缺少的镜像，离线包从 `runtime.tar` 导入。启动 Bridge 和 Runtime 后等待 HTTP 健康检查。打开 [NexFuxa](http://127.0.0.1:1882)。健康检查不代表 PLC 已在线。公开包的 `targets.txt` 默认为空，须先填写。发布与校验方法见 [Git 工作流](GIT_WORKFLOW.md#nexfuxa-release)。
-3. 新机器上按本文开头的步骤配置 ADS 设备和报警来源，普通 ADS Router 可使用 `host.docker.internal:48898`。允许列表只授权连接，部署包不携带工程、历史或账号。已有工程保存在独立的 `nexfuxa-eventlogger_runtime-data` 命名卷。
+3. 新机器上按本文开头的步骤配置 ADS 设备和报警来源，普通 ADS Router 可使用 `host.docker.internal:48898`。允许列表只授权连接，部署包不携带工程、历史或账号。默认初始数据卷为 `nexfuxa-eventlogger_runtime-data`，维护切换后通过根目录 Version.cmd 查看当前卷。
 4. 双击 `Stop.cmd` 关闭本套容器和 Bridge，保留数据卷。需要换目标时先停止，编辑允许列表后重新启动。不要同时运行多份包或使用 `down -v`。
 
-镜像导入后也可从包目录执行 `docker compose up -d --wait` 和 `docker compose down`。Compose 在 Windows 上调用 `bridge-provider.cmd`，按 PID、可执行文件路径和创建时间核对进程，停止时发送专用退出信号。单独执行 `docker start`、点击 Docker Desktop 中单个容器的启动按钮或仅重启 Docker 引擎不会触发宿主机 provider。启动失败时检查端口、PowerShell 脚本执行权限、`docker compose ps` 和 `docker compose logs --tail 100 runtime`。
+使用维护脚本的部署请始终从原安装目录执行 Start.cmd 和 Stop.cmd，直接运行 Compose 可能指向旧版本和旧数据卷。升级、备份、恢复、保留最新数据回滚及 v0.1.0 接入见[部署维护指南](../server/nexfuxa/deployment/README.md)。Compose 在 Windows 上调用 `bridge-provider.cmd`，按 PID、可执行文件路径和创建时间核对进程，停止时发送专用退出信号。单独执行 `docker start`、点击 Docker Desktop 中单个容器的启动按钮或仅重启 Docker 引擎不会触发宿主机 provider。启动失败时检查端口、PowerShell 脚本执行权限、`docker compose ps` 和 `docker compose logs --tail 100 runtime`。
 
-Bridge 只监听 Windows 回环地址。容器通过 `wss://host.docker.internal:18761/v1/events` 访问它。Bridge 每次启动生成证书，容器每次连接读取只读挂载的公钥证书并校验主机名。首次运行生成的随机令牌保存在包目录下的 `state/connection`。不要分享运行过的目录，应分发原始 ZIP。普通 ADS 端口和 Bridge 端口用途不同。
+Bridge 只监听 Windows 回环地址。容器通过 `wss://host.docker.internal:18761/v1/events` 访问它。Bridge 每次启动生成证书，容器每次连接读取只读挂载的公钥证书并校验主机名。首次运行生成的随机令牌保存在当前运行版本目录下的 `state/connection`。不要分享运行过的目录，应分发原始 ZIP。普通 ADS 端口和 Bridge 端口用途不同。
 
-**通信告警**　启用设备及 EventLogger 后，初次连接失败或会话中断时，每个来源产生一条 low 级实时警告，继承来源权限和报警组，可按 Bridge 搜索。原有 PLC 报警保留并标记 stale。重试不重复计数，警告不可确认，也不进入 PLC 事件历史。Bridge 恢复且快照和历史核对完成后自动消除。该警告也可能由路由、鉴权或目标离线引起。可在包目录执行 `docker compose up -d bridge` 单独拉起意外退出的 Bridge。Runtime 自动重连，不会重发命令。
+**通信告警**　启用设备及 EventLogger 后，初次连接失败或会话中断时，每个来源产生一条 low 级实时警告，继承来源权限和报警组，可按 Bridge 搜索。原有 PLC 报警保留并标记 stale。重试不重复计数，警告不可确认，也不进入 PLC 事件历史。Bridge 恢复且快照和历史核对完成后自动消除。该警告也可能由路由、鉴权或目标离线引起。如需恢复意外退出的 Bridge，可在根目录通过 Stop.cmd 和 Start.cmd 重启部署。Runtime 自动重连，不会重发命令。
 
 ### 从源码生成离线包
 

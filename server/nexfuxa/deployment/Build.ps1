@@ -66,7 +66,9 @@ try {
     New-Item -ItemType Directory -Path "$bundle/licenses" -Force | Out-Null
     Copy-Item -LiteralPath "$root/LICENSE" -Destination "$bundle/licenses/FUXA.txt"
     Copy-Item -LiteralPath "$work/publish/EventLoggerBridge.exe" -Destination $bundle
-    foreach ($file in 'Start.cmd','Stop.cmd','Bridge.ps1','bridge-provider.cmd','compose.yaml') {
+    $files = @('Start.cmd','Stop.cmd','Backup.cmd','Restore.cmd','Rollback.cmd','Version.cmd',
+               'Update.cmd','Maintenance.ps1','README.md','Bridge.ps1','bridge-provider.cmd','compose.yaml')
+    foreach ($file in $files) {
         Copy-Item -LiteralPath "$PSScriptRoot/$file" -Destination $bundle
         if ($file.EndsWith('.cmd') -or $file -eq 'compose.yaml') {
             $path = Join-Path $bundle $file
@@ -87,6 +89,7 @@ try {
             }
         }
     }
+    Set-Content "$bundle/version.txt" -Value ($Image.Split(':')[-1]) -Encoding Ascii
     Set-Content "$bundle/targets.txt" -Value $Targets -Encoding Ascii
     docker image save --output "$bundle/runtime.tar" $Image
     Assert-BuildSuccess 'Image export'
