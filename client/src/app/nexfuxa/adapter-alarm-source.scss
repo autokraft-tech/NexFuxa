@@ -1,0 +1,39 @@
+:host {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 350px;
+    max-width: 100%;
+    margin-top: 10px;
+}
+// The application resets Material's dialog content height globally.
+[mat-dialog-content] {
+    max-height: min(60vh, calc(100dvh - 300px)) !important;
+    overflow-y: auto;
+}
+.options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 10px 16px;
+    margin: 12px 0;
+}
+label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    font-size: 13px;
+}
+input, mat-select {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    background: var(--formExtBackground);
+    color: inherit;
+    border: 1px solid #8494a366;
+    border-radius: 3px;
+    padding: 5px;
+}
+details { margin: 14px 0; }
+summary { cursor: pointer; }
+p { font-size: 13px; line-height: 1.5; }
+[role=alert] { color: var(--mat-form-field-error-text-color, #c62828); }

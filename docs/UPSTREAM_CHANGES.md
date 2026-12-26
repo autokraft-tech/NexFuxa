@@ -14,7 +14,9 @@
 
 | 原生文件 | 所属模块 | 修改目的 | 原生能力及缺口 | 移除条件 |
 | --- | --- | --- | --- | --- |
-| `client/src/app/app.module.ts` | 编辑器 | 注册 BindingEditorComponent | NgModule 支持组件声明，绑定编辑器仍需显式注册 | 扩展可独立注册属性编辑器 |
+| `mkdocs.yml` | 文档导航 | 在 Setup Alarms 下方链接外部报警指南 | 显式导航不自动收录新增页面 | 原生支持扩展目录自动发现 |
+| `client/src/app/app.module.ts` | 编辑器 | 注册 BindingEditorComponent 与 AlarmSourceComponent | NgModule 支持组件声明，属性编辑器仍需显式注册 | 扩展可独立注册属性编辑器 |
+| `client/src/app/device/device-property/device-property.component.html` | ADS 设备配置 | 在 ADSclient 分支挂载报警来源配置组件 | 现有 DeviceAdapter 只映射内部 Tag，未提供属性面板插槽 | 原生支持驱动属性面板扩展 |
 | `client/src/app/editor/editor.component.ts` | 编辑器历史 | 保存对象绑定修改前后的快照，撤销或重做时恢复配置、保存视图并刷新 SVG 映射 | 复用 Undo Manager，属性回调未自动记录对象绑定变更 | 通用属性历史能完整恢复绑定与视图映射 |
 | `client/src/app/gauges/gauge-property/flex-widget-property/flex-widget-property.component.html` | 绑定属性 | 接入绑定编辑器及预览，仅列出需手动配置的参数 | 原生参数列表不区分由 Profile 或对象管理的参数 | 原生属性扩展可提供绑定预览和参数筛选 |
 | `client/src/app/gauges/gauge-property/gauge-property.component.html` | 绑定属性 | 对 objectBinding 隐藏 Events 和 Actions 页签 | 原生页签按控件能力显示，未判断对象绑定模式 | 页签支持按绑定模式声明可用性 |
@@ -25,6 +27,8 @@
 | `client/src/app/gauges/gauges.component.ts` | 控件生命周期 | 释放最后一个订阅者对应的映射和事件引用，以控件 ID 区分同名图表 | unbindGauge 遗留空键，图表使用共享名称 | 原生解绑可完整清理且同名图表互不干扰 |
 | `client/src/app/_services/script.service.ts` | 脚本作用域 | 注入本次脚本执行使用的对象查找与调用函数 | 默认按全局名称查找首项，无法区分不同实例内的同名对象 | 脚本 API 支持按视图实例查找和调用对象 |
 | `client/src/app/_services/hmi.service.ts` | 阀门操作 | 使用在线 Socket 的 volatile 请求、序号与超时回执 | 通用 set 会乐观更新本地值且没有命令回执 | 原生提供不可缓存且有回执的操作接口 |
+| `server/runtime/alarms/index.js` | 报警管理 | 接入 Provider 生命周期、实时列表、状态、历史权限和确认路由 | 原生管理器只加载 Tag 条件，缺少外部事件入口 | 原生支持按来源注册及鉴权的报警接口 |
+| `server/runtime/alarms/alarmstorage.js` | 报警存储 | 复用原生连接，串行执行事务并调用外部元数据迁移和批写适配器 | 原生存储不保留外部身份和权限，无法区分条件重载与外部状态 | 原生支持带来源元数据的事务写入与恢复 |
 | `server/runtime/index.js` | Socket 与对象导入 | 注册保存来源校验的阀门命令，批量导入后刷新设备并通知页面 | 通用 set 不复核画面来源，原生更新一次处理一台设备 | 原生提供带来源鉴权的操作及批量更新事件 |
 | `server/runtime/devices/adsclient/index.js` | ADS 适配 | 记录 BOOL 实时采样、失联清理及单次写入回执 | 普通 setValue 捕获异常后无法区分失败 | 原生提供在线采样时间、连接事件及明确的写结果 |
 | `client/src/app/_models/project.ts` | 设备导入 | 注册 import-objects 批处理命令 | 原生命令逐台写入 | 原生支持原子批量导入 |

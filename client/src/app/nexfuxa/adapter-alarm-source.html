@@ -1,0 +1,54 @@
+<mat-slide-toggle color="primary" [disabled]="incompatible" [checked]="!!config?.enabled" (change)="toggle($event.checked)">
+    TwinCAT EventLogger
+</mat-slide-toggle>
+<button type="button" mat-button *ngIf="!incompatible && config?.enabled" (click)="edit(settings)">
+    {{zh ? '报警设置' : 'Alarm settings'}}
+</button>
+
+<ng-template #settings let-ref="dialogRef">
+    <h2 mat-dialog-title>TwinCAT EventLogger</h2>
+    <div mat-dialog-content>
+        <p>{{zh ? '使用 ADS 设备的 AMS Net ID。需单独运行 Windows 桥接服务。' :
+            'Uses the ADS device AMS Net ID. Requires the Windows bridge.'}}</p>
+        <div class="options">
+            <mat-checkbox [(ngModel)]="draft.alarms">{{zh ? '接收报警' : 'Receive alarms'}}</mat-checkbox>
+            <mat-checkbox [(ngModel)]="draft.messages">{{zh ? '记录消息' : 'Log messages'}}</mat-checkbox>
+            <mat-checkbox [(ngModel)]="draft.history">{{zh ? '同步历史' : 'Sync history'}}</mat-checkbox>
+            <mat-checkbox [(ngModel)]="draft.confirmation">{{zh ? '允许 PLC 报警确认' : 'Allow PLC confirmation'}}</mat-checkbox>
+            <label>{{zh ? '报警组' : 'Alarm group'}}<input [(ngModel)]="draft.group" maxlength="256"></label>
+            <label>{{zh ? '最低等级' : 'Minimum severity'}}
+                <mat-select [(value)]="draft.minimumSeverity">
+                    <mat-option *ngFor="let level of levels" [value]="level">{{level}}</mat-option>
+                </mat-select>
+            </label>
+            <label *ngFor="let field of numeric">{{zh ? field[1] : field[2]}}
+                <input type="number" [min]="field[3]" [max]="field[4]" [(ngModel)]="draft[field[0]]">
+            </label>
+            <label>{{zh ? '来源名称包含' : 'Source contains'}}<input [(ngModel)]="draft.sourceFilter"></label>
+        </div>
+        <label>{{zh ? 'EventClass GUID（逗号分隔，留空表示全部）' : 'EventClass GUIDs (comma separated, blank for all)'}}
+            <input [(ngModel)]="classes">
+        </label>
+        <details>
+            <summary>{{zh ? '原生报警等级映射' : 'Native priority mapping'}}</summary>
+            <div class="options">
+                <label *ngFor="let level of levels">{{level}}
+                    <mat-select [(value)]="draft.severityMap[level]">
+                        <mat-option *ngFor="let type of ['info','low','high','highhigh']" [value]="type">{{type}}</mat-option>
+                    </mat-select>
+                </label>
+            </div>
+        </details>
+        <button mat-stroked-button type="button" (click)="permissions()">
+            {{zh ? '查看与确认权限' : 'View and confirm permissions'}}
+        </button>
+        <p>{{zh ? '安全模式下未配置权限时仅管理员可见，无法确认。确认还需桥接服务授权。' :
+            'In secure mode, unset permissions mean admin-only viewing and no confirmation. Confirmation also requires bridge authorization.'}}</p>
+        <p *ngIf="!valid()" role="alert">{{zh ? '请选择事件类型并检查数字范围和 GUID。' :
+            'Select an event type and check numeric ranges and GUIDs.'}}</p>
+    </div>
+    <div mat-dialog-actions align="end">
+        <button mat-button (click)="ref.close(false)">{{'dlg.cancel' | translate}}</button>
+        <button mat-raised-button color="primary" [disabled]="!valid()" (click)="ref.close(true)">{{'dlg.ok' | translate}}</button>
+    </div>
+</ng-template>

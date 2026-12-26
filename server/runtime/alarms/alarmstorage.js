@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 var sqlite3 = require('sqlite3').verbose();
+const external = require('../../nexfuxa/alarms/storage');
 
 var settings        // Application settings
 var logger;         // Application logger
@@ -95,9 +96,9 @@ function _ensureColumn(table, column, definition) {
  */
 function clearAlarms(all) {
     return new Promise(function (resolve, reject) {
-        var sql = "DELETE FROM alarms;";
+        var sql = "DELETE FROM alarms WHERE provider IS NULL;";
         if (all) {
-            sql += "DELETE FROM chronicle;";
+            sql = "BEGIN; DELETE FROM alarms; DELETE FROM chronicle; DELETE FROM alarm_provider_sync; COMMIT;";
         }
         db_alarms.exec(sql, function (err, rows) {
             if (err) {
@@ -114,7 +115,7 @@ function clearAlarms(all) {
  */
 function clearAlarmsHistory(dtlimit) {
     return new Promise(function (resolve, reject) {
-        var sql = "DELETE FROM chronicle WHERE ontime < ?;";
+        var sql = "DELETE FROM chronicle WHERE ontime < ? AND (provider IS NULL OR nametype NOT IN (SELECT nametype FROM alarms WHERE provider IS NOT NULL));";
         db_alarms.all(sql, [dtlimit.getTime()], function (err, rows) {
             if (err) {
                 reject(err);
@@ -148,15 +149,17 @@ function getAlarms() {
 /**
  * Return the Alarms history
  */
- function getAlarmsHistory(from, to) {
+ function getAlarmsHistory(from, to, page) {
     return new Promise(function (resolve, reject) {
         if (!db_alarms) {
             reject(false);
         } else {
             var start = from || 0;
             var end = (to || to === 0) ? to : Number.MAX_SAFE_INTEGER;
-            var sql = "SELECT * FROM chronicle WHERE ontime BETWEEN ? and ? ORDER BY ontime DESC";
-            db_alarms.all(sql, [start, end], function (err, rows) {
+            var sql = "SELECT * FROM chronicle WHERE ontime BETWEEN ? and ?";
+            const params = [start, end];
+            if (page) return external.readPage(db_alarms, sql, params, page).then(resolve, reject);
+            db_alarms.all(sql + " ORDER BY ontime DESC", params, function (err, rows) {
                 if (err) {
                     reject(err);
                 } else {
@@ -236,7 +239,7 @@ function close() {
     });
 }
 
-module.exports = {
+module.exports = external.attach({
     init: init,
     close: close,
     getAlarms: getAlarms,
@@ -245,4 +248,4 @@ module.exports = {
     clearAlarms: clearAlarms,
     clearAlarmsHistory: clearAlarmsHistory,
     removeAlarm: removeAlarm
-};
+}, () => db_alarms, _run, _ensureColumn);

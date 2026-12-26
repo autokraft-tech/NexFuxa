@@ -798,6 +798,7 @@
                         <input [(ngModel)]="data.device.property.router" style="width: 350px" type="ip"
                             (click)="onAddressChanged()">
                     </div>
+                    <nex-alarm-source [property]="data.device.property"></nex-alarm-source>
                 </div>
                 <div *ngSwitchCase="deviceType.Gpio">
                     <!-- property config --->
