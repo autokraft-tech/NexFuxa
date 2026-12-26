@@ -13,7 +13,9 @@ def package(offline, image, digest=None):
         raise ValueError('Invalid registry digest')
     online = offline.with_name(offline.stem.removesuffix('-offline') + '-online.zip')
     required = {'EventLoggerBridge.exe', 'Start.cmd', 'Stop.cmd', 'Bridge.ps1',
-                'bridge-provider.cmd', 'targets.txt', 'compose.yaml', 'licenses/FUXA.txt',
+                'Backup.cmd', 'Restore.cmd', 'Update.cmd', 'Rollback.cmd', 'Version.cmd',
+                'Maintenance.ps1', 'README.md', 'version.txt', 'bridge-provider.cmd',
+                'targets.txt', 'compose.yaml', 'licenses/FUXA.txt',
                 'licenses/License.md', 'runtime.tar', 'image.id'}
     with zipfile.ZipFile(offline) as source:
         names = set(source.namelist())
@@ -21,6 +23,8 @@ def package(offline, image, digest=None):
             r'licenses/(Legal/)?[a-zA-Z0-9_.-]+\.(txt|TXT)|licenses/(Legal/)?', n)}
         if unexpected or required - names or len(names) != len(source.infolist()):
             raise ValueError(f'Unexpected or missing release files: {unexpected}, {required - names}')
+        if source.read('version.txt').decode('ascii').strip() != image.split(':')[1]:
+            raise ValueError('Package version does not match runtime image')
         if source.read('targets.txt').strip() or source.testzip():
             raise ValueError('Public bundles require an empty target list and valid ZIP entries')
         with source.open('EventLoggerBridge.exe') as exe:

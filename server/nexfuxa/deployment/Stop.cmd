@@ -1,5 +1,7 @@
 @echo off
 setlocal
-cd /d "%~dp0"
-docker compose down
-exit /b %errorlevel%
+set "PSModulePath="
+powershell.exe -NoProfile -File "%~dp0Maintenance.ps1" -Action Stop %*
+set "rc=%errorlevel%"
+if not "%rc%"=="0" pause
+exit /b %rc%
