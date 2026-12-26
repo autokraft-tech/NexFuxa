@@ -192,6 +192,34 @@ Review each conflict against both upstream behavior and the customization. Prefe
 
 Pause uncertain business or contract decisions and report the options. For a merge in progress, stage reviewed resolutions individually, check the staged diff, then complete the authorized merge with `git merge --continue`. Test the combined result. Push subsequent fixes as new commits only when authorized.
 
+## NexFuxa release
+
+The independent [release workflow](../.github/workflows/nexfuxa-release.yml) builds a Linux amd64 Runtime and a self-contained Windows x64 EventLogger Bridge. It reuses the upstream server build stage and the [NexFuxa deployment scripts](../server/nexfuxa/deployment/). Upstream Docker workflows, Compose files and the mirror branch are independent of this process.
+
+### One-time setup
+
+1. Create a **public** Docker Hub repository. Give the publishing account write access and issue a read/write access token without delete permission. Both the image and the full offline bundle will be public.
+2. In GitHub Settings → Secrets and variables → Actions → Variables, set repository variable `DOCKERHUB_REPOSITORY` to the lower-case `namespace/nexfuxa` without hostname or tag.
+3. Under Settings → Environments, create `nexfuxa-release`. Restrict deployments to tags matching `nexfuxa-v*`. Add environment variable `DOCKERHUB_USERNAME` for the account that owns the token and environment secret `DOCKERHUB_TOKEN`. Restrict creation, updates and deletion of release tags through a GitHub tag ruleset. Use required reviewers if your release process needs approval.
+4. Allow the workflow's GitHub-maintained actions and the publish job's `contents: write` permission. The built-in GitHub token creates the release. No separate GitHub PAT or PLC credentials are needed.
+
+### Preview and publish
+
+Run **Actions → NexFuxa Release → Run workflow** on `nexfuxa` to build without publishing. Release-related PRs also run the build job. The seven-day preview artifact uses a local image name and version 0.0.0. Its online ZIP tests layout only and does not pull from Docker Hub. Only the tag job receives registry credentials.
+
+After release authorization, select the exact reviewed commit whose `nexfuxa` push CI passed. Use a new annotated tag for each stable version. For example, after confirming the remote tip is the intended release commit:
+
+```powershell
+git fetch origin nexfuxa
+git log -1 origin/nexfuxa
+git tag -a nexfuxa-v0.1.0 origin/nexfuxa -m "NexFuxa 0.1.0"
+git push origin refs/tags/nexfuxa-v0.1.0
+```
+
+The tag job validates ancestry, the tag object and CI. It loads the tested offline image, publishes the version and `sha-<12 hex digits>` tags, and updates `latest` for the highest stable version. The GitHub Release includes online and offline ZIPs plus `SHA256SUMS`. Use `Get-FileHash -Algorithm SHA256` to compare the downloaded ZIP with the published checksum. The online Compose file pins the registry digest. Follow the [Windows deployment guide](Alarm-Providers.md) for both packages.
+
+Docker Hub and GitHub publication are separate operations. If one fails, inspect the registry tags, digest and GitHub drafts before retrying. Never move an existing release tag. For a deployment rollback use the previous verified bundle and a compatible backup.
+
 ## Releases and runtime data
 
 - Release a reviewed, merged and tested `nexfuxa` SHA. Build and test that exact commit. With release authorization, create and publish an immutable annotated tag such as `nexfuxa-v0.1.0`. Record the SHA, upstream sync point, build results and limitations. Corrections need a new tag.

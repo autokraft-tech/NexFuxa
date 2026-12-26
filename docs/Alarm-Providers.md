@@ -72,7 +72,7 @@ dotnet "$PWD/_reports/bridge-release/EventLoggerBridge.dll"
 适用 Windows x64、Docker Desktop 本地 Linux 容器和已打通目标路由的 Windows ADS Router。需要支持 [Compose provider](https://docs.docker.com/compose/how-tos/provider-services/) 的 Windows 版 Compose，实测 v5.8.1。请在宿主机的本地用户目录解压，避免共享目录。使用同一个 Windows 用户启动和停止。运行端无需安装 Node 或 .NET，也无需另外部署反向代理。
 
 1. 启动 Docker Desktop，确认目标六段 AMS Net ID 在包内 `targets.txt` 中，多个用英文逗号分隔。预留 1882 和 18761。打包版固定禁用 EventLogger 确认。
-2. 双击 `Start.cmd`。首次使用自动从 `runtime.tar` 导入缺少的镜像，启动 Bridge 和 Runtime，等待 HTTP 健康检查。打开 [NexFuxa](http://127.0.0.1:1882)。健康检查不代表 PLC 已在线。
+2. 双击 `Start.cmd`。正式在线包按固定镜像摘要从 Docker Hub 拉取缺少的镜像，离线包从 `runtime.tar` 导入。启动 Bridge 和 Runtime 后等待 HTTP 健康检查。打开 [NexFuxa](http://127.0.0.1:1882)。健康检查不代表 PLC 已在线。公开包的 `targets.txt` 默认为空，须先填写。发布与校验方法见 [Git 工作流](GIT_WORKFLOW.md#nexfuxa-release)。
 3. 新机器上按本文开头的步骤配置 ADS 设备和报警来源，普通 ADS Router 可使用 `host.docker.internal:48898`。允许列表只授权连接，部署包不携带工程、历史或账号。已有工程保存在独立的 `nexfuxa-eventlogger_runtime-data` 命名卷。
 4. 双击 `Stop.cmd` 关闭本套容器和 Bridge，保留数据卷。需要换目标时先停止，编辑允许列表后重新启动。不要同时运行多份包或使用 `down -v`。
 
