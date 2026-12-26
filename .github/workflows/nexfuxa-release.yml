@@ -24,6 +24,7 @@ jobs:
       image: ${{ steps.version.outputs.image }}
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.version.outputs.sha }}
+      tag_object: ${{ steps.version.outputs.tag_object }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -43,7 +44,12 @@ jobs:
           else
             [[ "$GITHUB_REF_NAME" =~ ^nexfuxa-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
             [[ "$IMAGE" =~ ^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$ ]] || { echo 'Set DOCKERHUB_REPOSITORY to namespace/repo'; exit 1; }
-            [[ $(git cat-file -t "$GITHUB_REF") == tag ]]
+            # checkout can materialize the local tag ref as its peeled commit.
+            tag_object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq 'select(.object.type == "tag") | .object.sha')
+            [[ -n "$tag_object" ]] || { echo 'Expected an annotated release tag'; exit 1; }
+            target=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" --jq 'select(.object.type == "commit") | .object.sha')
+            [[ "$target" == "$sha" ]] || { echo 'Release tag does not target HEAD'; exit 1; }
+            echo "tag_object=$tag_object" >> "$GITHUB_OUTPUT"
             [[ $(git rev-parse "$GITHUB_REF^{commit}") == "$sha" ]]
             git merge-base --is-ancestor "$sha" origin/nexfuxa
             result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nexfuxa-ci.yml/runs?branch=nexfuxa&event=push&head_sha=$sha" --jq '.workflow_runs[0].conclusion')
@@ -95,6 +101,7 @@ jobs:
       IMAGE: ${{ needs.build.outputs.image }}
       VERSION: ${{ needs.build.outputs.version }}
       SOURCE_SHA: ${{ needs.build.outputs.sha }}
+      TAG_OBJECT: ${{ needs.build.outputs.tag_object }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -111,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ $(git rev-parse "$GITHUB_REF^{commit}") == "$SOURCE_SHA" ]]
-          [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha) == "$SOURCE_SHA" ]]
+          [[ -n "$TAG_OBJECT" && $(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha) == "$TAG_OBJECT" ]]
           existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
           if grep -Fxq "$GITHUB_REF_NAME" <<< "$existing"; then echo 'Release already exists'; exit 1; fi
           cd packages
